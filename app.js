@@ -73,19 +73,27 @@
   function renderKpis(data) {
     const s = data.summary || {};
     const active = Boolean(s.portfolio_active);
+    const count = Number(s.holdings_count || 0);
 
     const kpiPort = document.getElementById("kpi-portfolio-return");
     const kpiPortSub = document.getElementById("kpi-portfolio-sub");
     const kpiBench = document.getElementById("kpi-bench-return");
     const kpiBenchSub = document.getElementById("kpi-bench-sub");
     const kpiAlpha = document.getElementById("kpi-net-alpha");
-    const kpiRiskDd = document.getElementById("kpi-risk-dd");
-    const kpiHitRate = document.getElementById("kpi-hit-rate");
+    const kpiHoldings = document.getElementById("kpi-active-holdings");
+    const kpiBeatingSub = document.getElementById("kpi-beating-sub");
+
+    kpiHoldings.textContent = String(count);
+    kpiHoldings.className = "kpi-value tabular neutral";
+    kpiBeatingSub.textContent =
+      count > 0
+        ? `BEATING NIFTY 500: ${s.beating_benchmark_count || 0} / ${count}`
+        : "100% CASH";
 
     if (!active) {
       kpiPort.textContent = "0.00%";
       kpiPort.className = "kpi-value tabular neutral";
-      kpiPortSub.textContent = "100% CASH // 0 POSITIONS";
+      kpiPortSub.textContent = "100% CASH";
 
       const series = data.chart_series || [];
       const benchRet = series.length ? series[series.length - 1].benchmark_return_pct : 0.0;
@@ -95,16 +103,12 @@
 
       kpiAlpha.textContent = "—";
       kpiAlpha.className = "kpi-value tabular neutral";
-
-      kpiRiskDd.textContent = `Max DD: ${fmtPct(s.max_drawdown_pct, false)} vs Bench ${fmtPct(s.benchmark_max_drawdown_pct, false)}`;
-      kpiRiskDd.className = "kpi-value kpi-value-sm tabular neutral";
-      kpiHitRate.textContent = "Beating: 0 / 0";
       return;
     }
 
     kpiPort.textContent = fmtPct(s.portfolio_return_pct);
     kpiPort.className = `kpi-value tabular ${signalClass(s.portfolio_return_pct)}`;
-    kpiPortSub.textContent = `${s.holdings_count} ACTIVE POSITION${s.holdings_count === 1 ? "" : "S"}`;
+    kpiPortSub.textContent = "WEIGHTED RETURN";
 
     kpiBench.textContent = fmtPct(s.benchmark_matched_return_pct);
     kpiBench.className = `kpi-value tabular ${signalClass(s.benchmark_matched_return_pct)}`;
@@ -112,10 +116,6 @@
 
     kpiAlpha.textContent = fmtPct(s.net_alpha_pct);
     kpiAlpha.className = `kpi-value tabular ${signalClass(s.net_alpha_pct)}`;
-
-    kpiRiskDd.textContent = `Max DD: ${fmtPct(s.max_drawdown_pct, false)} vs Bench ${fmtPct(s.benchmark_max_drawdown_pct, false)}`;
-    kpiRiskDd.className = `kpi-value kpi-value-sm tabular ${Number(s.max_drawdown_pct) < 0 ? "neg" : "neutral"}`;
-    kpiHitRate.textContent = `Beating: ${s.beating_benchmark_count || 0} / ${s.holdings_count}`;
   }
 
   function sliceAndRebase(rawSeries, timeframe) {
