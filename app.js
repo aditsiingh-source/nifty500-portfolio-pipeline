@@ -1,13 +1,12 @@
 (function () {
   "use strict";
 
-  const DATA_URL = "./data/portfolio_state.json";
-  const SVG_NS = "http://www.w3.org/2000/svg";
-
   let state = null;
   let activeTimeframe = "ALL";
   let sortKey = "alpha_pct";
   let sortDir = "desc";
+  let equityChart = null;
+  let drawdownChart = null;
 
   function fmtPct(val, withSign = true) {
     if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
@@ -32,20 +31,31 @@
     return "neutral";
   }
 
-  function createSvgEl(tag, attrs = {}) {
-    const el = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs)) {
-      el.setAttribute(k, String(v));
-    }
-    return el;
+  function renderSparkline(values) {
+    if (!Array.isArray(values) || values.length < 2) return "—";
+    const w = 90;
+    const h = 24;
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const span = max - min || 1;
+    const points = values
+      .map((v, i) => {
+        const x = (i / (values.length - 1)) * w;
+        const y = h - 2 - ((v - min) / span) * (h - 4);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+    const color = values[values.length - 1] >= values[0] ? "#10B981" : "#EF4444";
+    return `<svg class="spark-svg" width="90" height="24" viewBox="0 0 90 24" aria-hidden="true"><polyline fill="none" stroke="${color}" stroke-width="1.5" points="${points}" /></svg>`;
   }
 
   function renderHeader(data) {
-    document.getElementById("universe-label").textContent = data.universe || "NIFTY 500";
     const bench = data.benchmark || {};
-    document.getElementById("bench-close-meta").textContent =
+    document.getElementById("universe-text").textContent = data.universe || "NIFTY 500";
+    document.getElementById("ticker-text").textContent = bench.ticker || "^CRSLDX";
+    document.getElementById("updated-at-val").textContent = data.updated_at_ist || "—";
+    document.getElementById("bench-close-val").textContent =
       bench.last_close != null ? `${fmtPrice(bench.last_close)} (${bench.last_date || "—"})` : "—";
-    document.getElementById("updated-at-meta").textContent = data.updated_at_ist || "—";
   }
 
   function renderKpis(data) {
@@ -57,26 +67,26 @@
     const kpiBench = document.getElementById("kpi-bench-return");
     const kpiBenchSub = document.getElementById("kpi-bench-sub");
     const kpiAlpha = document.getElementById("kpi-net-alpha");
-    const kpiMaxDd = document.getElementById("kpi-max-dd");
-    const kpiWinRate = document.getElementById("kpi-win-rate");
+    const kpiRiskDd = document.getElementById("kpi-risk-dd");
+    const kpiHitRate = document.getElementById("kpi-hit-rate");
 
     if (!active) {
       kpiPort.textContent = "0.00%";
       kpiPort.className = "kpi-value tabular neutral";
-      kpiPortSub.textContent = "100% CASH // 0 HOLDINGS";
+      kpiPortSub.textContent = "100% CASH // 0 POSITIONS";
 
       const series = data.chart_series || [];
-      const bench30d = series.length ? series[series.length - 1].benchmark_return_pct : 0.0;
-      kpiBench.textContent = fmtPct(bench30d);
-      kpiBench.className = `kpi-value tabular ${signalClass(bench30d)}`;
+      const benchRet = series.length ? series[series.length - 1].benchmark_return_pct : 0.0;
+      kpiBench.textContent = fmtPct(benchRet);
+      kpiBench.className = `kpi-value tabular ${signalClass(benchRet)}`;
       kpiBenchSub.textContent = "30D WINDOW (^CRSLDX)";
 
       kpiAlpha.textContent = "—";
       kpiAlpha.className = "kpi-value tabular neutral";
 
-      kpiMaxDd.textContent = `${fmtPct(s.max_drawdown_pct, false)} / ${fmtPct(s.benchmark_max_drawdown_pct, false)}`;
-      kpiMaxDd.className = "kpi-value tabular neutral";
-      kpiWinRate.textContent = "PORTFOLIO DD / NIFTY 500 DD";
+      kpiRiskDd.textContent = `Max DD: ${fmtPct(s.max_drawdown_pct, false)} vs Bench ${fmtPct(s.benchmark_max_drawdown_pct, false)}`;
+      kpiRiskDd.className = "kpi-value kpi-value-sm tabular neutral";
+      kpiHitRate.textContent = "Beating: 0 / 0";
       return;
     }
 
@@ -91,17 +101,13 @@
     kpiAlpha.textContent = fmtPct(s.net_alpha_pct);
     kpiAlpha.className = `kpi-value tabular ${signalClass(s.net_alpha_pct)}`;
 
-    kpiMaxDd.textContent = `${fmtPct(s.max_drawdown_pct, false)}`;
-    kpiMaxDd.className = `kpi-value tabular ${s.max_drawdown_pct < 0 ? "neg" : "neutral"}`;
-    const winRate =
-      s.holdings_count > 0
-        ? Math.round((Number(s.beating_benchmark_count || 0) / s.holdings_count) * 100)
-        : 0;
-    kpiWinRate.textContent = `BENCH DD ${fmtPct(s.benchmark_max_drawdown_pct, false)} // WIN ${s.beating_benchmark_count || 0}/${s.holdings_count} (${winRate}%)`;
+    kpiRiskDd.textContent = `Max DD: ${fmtPct(s.max_drawdown_pct, false)} vs Bench ${fmtPct(s.benchmark_max_drawdown_pct, false)}`;
+    kpiRiskDd.className = `kpi-value kpi-value-sm tabular ${Number(s.max_drawdown_pct) < 0 ? "neg" : "neutral"}`;
+    kpiHitRate.textContent = `Beating: ${s.beating_benchmark_count || 0} / ${s.holdings_count}`;
   }
 
-  function filterAndRebaseSeries(rawSeries, timeframe) {
-    if (!rawSeries || rawSeries.length === 0) return [];
+  function sliceAndRebase(rawSeries, timeframe) {
+    if (!Array.isArray(rawSeries) || rawSeries.length === 0) return [];
     if (timeframe === "ALL") return rawSeries.map((d) => ({ ...d }));
 
     const lastDate = new Date(rawSeries[rawSeries.length - 1].date + "T00:00:00");
@@ -113,15 +119,15 @@
     else if (timeframe === "YTD") cutoff = new Date(lastDate.getFullYear(), 0, 1);
 
     const sliced = rawSeries.filter((d) => new Date(d.date + "T00:00:00") >= cutoff);
-    const series = sliced.length >= 2 ? sliced : rawSeries.slice(-2);
+    const windowSeries = sliced.length >= 2 ? sliced : rawSeries.slice(-2);
 
-    const pBase = 1 + Number(series[0].portfolio_return_pct) / 100;
-    const bBase = 1 + Number(series[0].benchmark_return_pct) / 100;
+    const pBase = 1 + Number(windowSeries[0].portfolio_return_pct) / 100;
+    const bBase = 1 + Number(windowSeries[0].benchmark_return_pct) / 100;
 
     let pPeak = 100;
     let bPeak = 100;
 
-    return series.map((pt) => {
+    return windowSeries.map((pt) => {
       const pIdx = ((1 + Number(pt.portfolio_return_pct) / 100) / pBase) * 100;
       const bIdx = ((1 + Number(pt.benchmark_return_pct) / 100) / bBase) * 100;
 
@@ -145,308 +151,185 @@
   }
 
   function renderCharts(series) {
-    const eqSvg = document.getElementById("equity-svg");
-    const ddSvg = document.getElementById("drawdown-svg");
-    const eqWrap = document.getElementById("equity-chart-wrap");
-    const ddWrap = document.getElementById("drawdown-chart-wrap");
+    if (typeof Chart === "undefined") return;
 
-    eqSvg.innerHTML = "";
-    ddSvg.innerHTML = "";
+    const labels = series.map((d) => d.date);
+    const portData = series.map((d) => d.portfolio_return_pct);
+    const benchData = series.map((d) => d.benchmark_return_pct);
+    const alphaData = series.map((d) => d.alpha_pct);
+    const portDdData = series.map((d) => d.portfolio_drawdown_pct);
+    const benchDdData = series.map((d) => d.benchmark_drawdown_pct);
 
-    if (!series || series.length === 0) return;
+    const commonTooltip = {
+      backgroundColor: "#000000",
+      borderColor: "#333333",
+      borderWidth: 1,
+      cornerRadius: 0,
+      titleColor: "#FFFFFF",
+      bodyColor: "#FFFFFF",
+      titleFont: { family: "Inter, sans-serif", size: 11, weight: "600" },
+      bodyFont: { family: "Inter, sans-serif", size: 11 },
+      padding: 10,
+    };
 
-    const width = Math.max(eqWrap.clientWidth || 800, 320);
-    const eqH = eqWrap.clientHeight || 260;
-    const ddH = ddWrap.clientHeight || 130;
-    const pad = { top: 14, right: 56, bottom: 24, left: 10 };
-    const plotW = width - pad.left - pad.right;
+    if (equityChart) equityChart.destroy();
+    if (drawdownChart) drawdownChart.destroy();
 
-    eqSvg.setAttribute("viewBox", `0 0 ${width} ${eqH}`);
-    ddSvg.setAttribute("viewBox", `0 0 ${width} ${ddH}`);
-
-    const n = series.length;
-    const xAt = (i) => (n === 1 ? pad.left + plotW / 2 : pad.left + (i / (n - 1)) * plotW);
-
-    // --- Equity Curve ---
-    const eqVals = series.flatMap((d) => [d.portfolio_return_pct, d.benchmark_return_pct, 0]);
-    let eqMin = Math.min(...eqVals);
-    let eqMax = Math.max(...eqVals);
-    if (eqMin === eqMax) {
-      eqMin -= 1;
-      eqMax += 1;
-    } else {
-      const span = eqMax - eqMin;
-      eqMin -= span * 0.1;
-      eqMax += span * 0.1;
-    }
-    const eqPlotH = eqH - pad.top - pad.bottom;
-    const yEq = (v) => pad.top + ((eqMax - v) / (eqMax - eqMin)) * eqPlotH;
-
-    // Gridlines + right axis labels
-    const eqTicks = 4;
-    for (let t = 0; t <= eqTicks; t++) {
-      const val = eqMin + ((eqMax - eqMin) * t) / eqTicks;
-      const y = yEq(val);
-      eqSvg.appendChild(
-        createSvgEl("line", {
-          x1: pad.left,
-          x2: width - pad.right,
-          y1: y,
-          y2: y,
-          stroke: "#161616",
-          "stroke-width": 1,
-        })
-      );
-      const lbl = createSvgEl("text", {
-        x: width - pad.right + 6,
-        y: y + 3,
-        fill: "#666666",
-        "font-size": 10,
-        "font-family": "Inter, sans-serif",
-      });
-      lbl.textContent = `${val > 0 ? "+" : ""}${val.toFixed(1)}%`;
-      eqSvg.appendChild(lbl);
-    }
-
-    // 0% baseline
-    const yZero = yEq(0);
-    eqSvg.appendChild(
-      createSvgEl("line", {
-        x1: pad.left,
-        x2: width - pad.right,
-        y1: yZero,
-        y2: yZero,
-        stroke: "#2C2C2C",
-        "stroke-width": 1,
-        "stroke-dasharray": "3,3",
-      })
-    );
-
-    const benchPath = series
-      .map((d, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(2)},${yEq(d.benchmark_return_pct).toFixed(2)}`)
-      .join(" ");
-    const portPath = series
-      .map((d, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(2)},${yEq(d.portfolio_return_pct).toFixed(2)}`)
-      .join(" ");
-
-    eqSvg.appendChild(
-      createSvgEl("path", {
-        d: benchPath,
-        fill: "none",
-        stroke: "#666666",
-        "stroke-width": 1.5,
-      })
-    );
-    eqSvg.appendChild(
-      createSvgEl("path", {
-        d: portPath,
-        fill: "none",
-        stroke: "#FFFFFF",
-        "stroke-width": 2,
-      })
-    );
-
-    // X-axis date labels (start, mid, end)
-    const labelIndices = n >= 3 ? [0, Math.floor((n - 1) / 2), n - 1] : [0, n - 1];
-    labelIndices.forEach((idx, pos) => {
-      const lbl = createSvgEl("text", {
-        x: xAt(idx),
-        y: eqH - 6,
-        fill: "#666666",
-        "font-size": 10,
-        "text-anchor": pos === 0 ? "start" : pos === labelIndices.length - 1 ? "end" : "middle",
-        "font-family": "Inter, sans-serif",
-      });
-      lbl.textContent = series[idx].date;
-      eqSvg.appendChild(lbl);
+    const eqCtx = document.getElementById("equityChart").getContext("2d");
+    equityChart = new Chart(eqCtx, {
+      type: "line",
+      data: {
+        labels,
+        datasets: [
+          {
+            label: "Portfolio",
+            data: portData,
+            borderColor: "#FFFFFF",
+            borderWidth: 2,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            pointHoverBackgroundColor: "#FFFFFF",
+            tension: 0,
+          },
+          {
+            label: "NIFTY 500",
+            data: benchData,
+            borderColor: "#666666",
+            borderWidth: 1.5,
+            borderDash: [4, 4],
+            pointRadius: 0,
+            pointHoverRadius: 3,
+            pointHoverBackgroundColor: "#666666",
+            tension: 0,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            ...commonTooltip,
+            callbacks: {
+              title: (items) => (items.length ? items[0].label : ""),
+              label: (ctx) => `${ctx.dataset.label}: ${fmtPct(ctx.parsed.y)}`,
+              afterBody: (items) => {
+                if (!items.length) return [];
+                const idx = items[0].dataIndex;
+                return [`Spread (Alpha): ${fmtPct(alphaData[idx])}`];
+              },
+            },
+          },
+        },
+        scales: {
+          x: {
+            grid: { color: "#161616", drawBorder: false },
+            ticks: {
+              color: "#666666",
+              maxTicksLimit: 7,
+              font: { family: "Inter, sans-serif", size: 10 },
+            },
+          },
+          y: {
+            position: "right",
+            grid: { color: "#161616", drawBorder: false },
+            ticks: {
+              color: "#666666",
+              font: { family: "Inter, sans-serif", size: 10 },
+              callback: (v) => `${v > 0 ? "+" : ""}${Number(v).toFixed(1)}%`,
+            },
+          },
+        },
+      },
     });
 
-    // --- Underwater Drawdown ---
-    const ddVals = series.flatMap((d) => [d.portfolio_drawdown_pct, d.benchmark_drawdown_pct, 0]);
-    let ddMin = Math.min(...ddVals);
-    if (ddMin === 0) ddMin = -1;
-    else ddMin *= 1.1;
-    const ddMax = 0;
-    const ddPlotH = ddH - pad.top - pad.bottom;
-    const yDd = (v) => pad.top + ((ddMax - v) / (ddMax - ddMin)) * ddPlotH;
-
-    [0, ddMin / 2, ddMin].forEach((val) => {
-      const y = yDd(val);
-      ddSvg.appendChild(
-        createSvgEl("line", {
-          x1: pad.left,
-          x2: width - pad.right,
-          y1: y,
-          y2: y,
-          stroke: val === 0 ? "#2C2C2C" : "#161616",
-          "stroke-width": 1,
-        })
-      );
-      const lbl = createSvgEl("text", {
-        x: width - pad.right + 6,
-        y: y + 3,
-        fill: "#666666",
-        "font-size": 10,
-        "font-family": "Inter, sans-serif",
-      });
-      lbl.textContent = `${val.toFixed(1)}%`;
-      ddSvg.appendChild(lbl);
+    const ddCtx = document.getElementById("drawdownChart").getContext("2d");
+    drawdownChart = new Chart(ddCtx, {
+      type: "line",
+      data: {
+        labels,
+        datasets: [
+          {
+            label: "Portfolio DD",
+            data: portDdData,
+            borderColor: "#EF4444",
+            backgroundColor: "rgba(239, 68, 68, 0.15)",
+            borderWidth: 1.5,
+            fill: true,
+            pointRadius: 0,
+            pointHoverRadius: 3,
+            tension: 0,
+          },
+          {
+            label: "NIFTY 500 DD",
+            data: benchDdData,
+            borderColor: "#888888",
+            backgroundColor: "rgba(136, 136, 136, 0.12)",
+            borderWidth: 1.25,
+            fill: true,
+            pointRadius: 0,
+            pointHoverRadius: 3,
+            tension: 0,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            ...commonTooltip,
+            callbacks: {
+              title: (items) => (items.length ? items[0].label : ""),
+              label: (ctx) => `${ctx.dataset.label}: ${fmtPct(ctx.parsed.y, false)}`,
+            },
+          },
+        },
+        scales: {
+          x: {
+            grid: { color: "#161616", drawBorder: false },
+            ticks: {
+              color: "#666666",
+              maxTicksLimit: 7,
+              font: { family: "Inter, sans-serif", size: 10 },
+            },
+          },
+          y: {
+            position: "right",
+            max: 0,
+            grid: { color: "#161616", drawBorder: false },
+            ticks: {
+              color: "#666666",
+              maxTicksLimit: 4,
+              font: { family: "Inter, sans-serif", size: 10 },
+              callback: (v) => `${Number(v).toFixed(1)}%`,
+            },
+          },
+        },
+      },
     });
-
-    const ddAreaPts = [
-      `M${xAt(0).toFixed(2)},${yDd(0).toFixed(2)}`,
-      ...series.map((d, i) => `L${xAt(i).toFixed(2)},${yDd(d.portfolio_drawdown_pct).toFixed(2)}`),
-      `L${xAt(n - 1).toFixed(2)},${yDd(0).toFixed(2)}`,
-      "Z",
-    ].join(" ");
-
-    ddSvg.appendChild(
-      createSvgEl("path", {
-        d: ddAreaPts,
-        fill: "rgba(239, 68, 68, 0.14)",
-        stroke: "none",
-      })
-    );
-
-    const ddBenchPath = series
-      .map((d, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(2)},${yDd(d.benchmark_drawdown_pct).toFixed(2)}`)
-      .join(" ");
-    const ddPortPath = series
-      .map((d, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(2)},${yDd(d.portfolio_drawdown_pct).toFixed(2)}`)
-      .join(" ");
-
-    ddSvg.appendChild(
-      createSvgEl("path", {
-        d: ddBenchPath,
-        fill: "none",
-        stroke: "#666666",
-        "stroke-width": 1.25,
-      })
-    );
-    ddSvg.appendChild(
-      createSvgEl("path", {
-        d: ddPortPath,
-        fill: "none",
-        stroke: "#EF4444",
-        "stroke-width": 1.75,
-      })
-    );
-
-    // Crosshair lines & dots
-    const eqCross = createSvgEl("line", {
-      y1: pad.top,
-      y2: eqH - pad.bottom,
-      stroke: "#444444",
-      "stroke-width": 1,
-      visibility: "hidden",
-    });
-    const ddCross = createSvgEl("line", {
-      y1: pad.top,
-      y2: ddH - pad.bottom,
-      stroke: "#444444",
-      "stroke-width": 1,
-      visibility: "hidden",
-    });
-    const eqDotP = createSvgEl("circle", { r: 3.5, fill: "#FFFFFF", visibility: "hidden" });
-    const eqDotB = createSvgEl("circle", { r: 3, fill: "#666666", visibility: "hidden" });
-
-    eqSvg.appendChild(eqCross);
-    eqSvg.appendChild(eqDotB);
-    eqSvg.appendChild(eqDotP);
-    ddSvg.appendChild(ddCross);
-
-    const tooltip = document.getElementById("chart-tooltip");
-
-    function handleMove(clientX, targetEl) {
-      const rect = targetEl.getBoundingClientRect();
-      const relX = clientX - rect.left;
-      const ratio = Math.max(0, Math.min(1, (relX - pad.left) / plotW));
-      const idx = Math.round(ratio * (n - 1));
-      const pt = series[idx];
-      const cx = xAt(idx);
-
-      eqCross.setAttribute("x1", cx);
-      eqCross.setAttribute("x2", cx);
-      eqCross.setAttribute("visibility", "visible");
-
-      ddCross.setAttribute("x1", cx);
-      ddCross.setAttribute("x2", cx);
-      ddCross.setAttribute("visibility", "visible");
-
-      eqDotP.setAttribute("cx", cx);
-      eqDotP.setAttribute("cy", yEq(pt.portfolio_return_pct));
-      eqDotP.setAttribute("visibility", "visible");
-
-      eqDotB.setAttribute("cx", cx);
-      eqDotB.setAttribute("cy", yEq(pt.benchmark_return_pct));
-      eqDotB.setAttribute("visibility", "visible");
-
-      tooltip.hidden = false;
-      tooltip.innerHTML = `
-        <div class="tt-date">${pt.date}</div>
-        <div class="tt-row"><span class="tt-key">PORTFOLIO</span><span class="${signalClass(pt.portfolio_return_pct)}">${fmtPct(pt.portfolio_return_pct)}</span></div>
-        <div class="tt-row"><span class="tt-key">NIFTY 500</span><span class="${signalClass(pt.benchmark_return_pct)}">${fmtPct(pt.benchmark_return_pct)}</span></div>
-        <div class="tt-row"><span class="tt-key">ALPHA</span><span class="${signalClass(pt.alpha_pct)}">${fmtPct(pt.alpha_pct)}</span></div>
-        <div class="tt-row"><span class="tt-key">PORT DD</span><span class="${pt.portfolio_drawdown_pct < 0 ? "neg" : "neutral"}">${fmtPct(pt.portfolio_drawdown_pct, false)}</span></div>
-        <div class="tt-row"><span class="tt-key">BENCH DD</span><span class="${pt.benchmark_drawdown_pct < 0 ? "neg" : "neutral"}">${fmtPct(pt.benchmark_drawdown_pct, false)}</span></div>
-      `;
-    }
-
-    function handleLeave() {
-      eqCross.setAttribute("visibility", "hidden");
-      ddCross.setAttribute("visibility", "hidden");
-      eqDotP.setAttribute("visibility", "hidden");
-      eqDotB.setAttribute("visibility", "hidden");
-      tooltip.hidden = true;
-    }
-
-    [eqSvg, ddSvg].forEach((svgEl) => {
-      svgEl.onmousemove = (e) => handleMove(e.clientX, svgEl);
-      svgEl.onmouseleave = handleLeave;
-      svgEl.ontouchmove = (e) => {
-        if (e.touches && e.touches[0]) handleMove(e.touches[0].clientX, svgEl);
-      };
-      svgEl.ontouchend = handleLeave;
-    });
-  }
-
-  function buildSparklineSvg(values, returnPct) {
-    if (!values || values.length < 2) return "";
-    const w = 96;
-    const h = 24;
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const span = max - min || 1;
-    const pts = values
-      .map((v, i) => {
-        const x = (i / (values.length - 1)) * w;
-        const y = h - 2 - ((v - min) / span) * (h - 4);
-        return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(" ");
-    const stroke = Number(returnPct) >= 0 ? "#10B981" : "#EF4444";
-    return `<svg class="spark-svg" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${pts}" fill="none" stroke="${stroke}" stroke-width="1.5" /></svg>`;
   }
 
   function renderLedger(data) {
     const holdings = data.holdings || [];
     const active = Boolean(data.summary && data.summary.portfolio_active);
-    const countMeta = document.getElementById("ledger-count-meta");
-    const cashBanner = document.getElementById("cash-state-banner");
-    const tableWrap = document.getElementById("ledger-table-wrap");
     const tbody = document.getElementById("ledger-tbody");
-
-    countMeta.textContent = `${holdings.length} POSITION${holdings.length === 1 ? "" : "S"}`;
+    document.getElementById("holdings-count-tag").textContent = `(${holdings.length})`;
 
     if (!active || holdings.length === 0) {
-      cashBanner.hidden = false;
-      tableWrap.hidden = true;
-      tbody.innerHTML = "";
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="8" class="cash-empty-cell">
+            100% CASH &mdash; NO ACTIVE POSITIONS. TRACKING NIFTY 500 BENCHMARK ONLY.
+          </td>
+        </tr>
+      `;
       return;
     }
-
-    cashBanner.hidden = true;
-    tableWrap.hidden = false;
 
     const sorted = [...holdings].sort((a, b) => {
       const av = a[sortKey];
@@ -454,12 +337,10 @@
       if (av == null && bv == null) return 0;
       if (av == null) return 1;
       if (bv == null) return -1;
-      let cmp = 0;
-      if (typeof av === "number" && typeof bv === "number") {
-        cmp = av - bv;
-      } else {
-        cmp = String(av).localeCompare(String(bv));
-      }
+      const cmp =
+        typeof av === "number" && typeof bv === "number"
+          ? av - bv
+          : String(av).localeCompare(String(bv));
       return sortDir === "asc" ? cmp : -cmp;
     });
 
@@ -467,16 +348,17 @@
       .map(
         (h) => `
       <tr>
-        <td class="sym-cell">${h.symbol}</td>
-        <td class="name-cell">${h.name || "—"}</td>
+        <td>
+          <div class="stock-symbol">${h.symbol}</div>
+          <div class="stock-name">${h.name || "—"}</div>
+        </td>
         <td class="tabular">${h.buy_date || "—"}</td>
         <td class="num tabular">${fmtPrice(h.buy_price)}</td>
         <td class="num tabular">${fmtPrice(h.last_close)}</td>
+        <td class="num spark-cell">${renderSparkline(h.sparkline)}</td>
         <td class="num tabular">${h.weight_pct != null ? Number(h.weight_pct).toFixed(1) + "%" : "—"}</td>
         <td class="num tabular ${signalClass(h.return_pct)}">${fmtPct(h.return_pct)}</td>
-        <td class="num tabular ${signalClass(h.benchmark_return_since_buy_pct)}">${fmtPct(h.benchmark_return_since_buy_pct)}</td>
         <td class="num tabular ${signalClass(h.alpha_pct)}">${fmtPct(h.alpha_pct)}</td>
-        <td class="num spark-cell">${buildSparklineSvg(h.sparkline, h.return_pct)}</td>
       </tr>
     `
       )
@@ -490,7 +372,7 @@
         btn.classList.add("active");
         activeTimeframe = btn.dataset.tf;
         if (state) {
-          renderCharts(filterAndRebaseSeries(state.chart_series || [], activeTimeframe));
+          renderCharts(sliceAndRebase(state.chart_series || [], activeTimeframe));
         }
       });
     });
@@ -502,7 +384,7 @@
           sortDir = sortDir === "asc" ? "desc" : "asc";
         } else {
           sortKey = key;
-          sortDir = key === "symbol" || key === "name" || key === "buy_date" ? "asc" : "desc";
+          sortDir = key === "symbol" || key === "buy_date" ? "asc" : "desc";
         }
 
         document.querySelectorAll(".ledger-table th.sortable").forEach((el) => {
@@ -512,28 +394,24 @@
         });
         th.classList.add(sortDir === "asc" ? "active-asc" : "active-desc");
         const ind = th.querySelector(".sort-ind");
-        if (ind) ind.textContent = sortDir === "asc" ? "▲" : "▼";
+        if (ind) ind.innerHTML = sortDir === "asc" ? "&uarr;" : "&darr;";
 
         if (state) renderLedger(state);
       });
-    });
-
-    window.addEventListener("resize", () => {
-      if (state) {
-        renderCharts(filterAndRebaseSeries(state.chart_series || [], activeTimeframe));
-      }
     });
   }
 
   async function init() {
     setupInteractions();
     try {
-      const resp = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: "no-store" });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${DATA_URL}`);
+      const resp = await fetch(`./data/portfolio_state.json?t=${Date.now()}`, {
+        cache: "no-store",
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} loading portfolio_state.json`);
       state = await resp.json();
       renderHeader(state);
       renderKpis(state);
-      renderCharts(filterAndRebaseSeries(state.chart_series || [], activeTimeframe));
+      renderCharts(sliceAndRebase(state.chart_series || [], activeTimeframe));
       renderLedger(state);
     } catch (err) {
       const banner = document.getElementById("error-banner");

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NIFTY 500 Portfolio Terminal</title>
+  <title>PORTFOLIO vs. NIFTY 500</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -11,130 +11,109 @@
     rel="stylesheet"
   />
   <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
   <div class="terminal-shell">
-    <header class="terminal-header">
-      <div class="header-left">
-        <div class="eyebrow">PORTFOLIO AUTOPILOT // UNIVERSE: <span id="universe-label">NIFTY 500</span></div>
-        <h1 class="page-title">Equity &amp; Benchmark Terminal</h1>
+    <!-- Top Bar -->
+    <header class="top-bar">
+      <div class="top-bar-left">
+        <h1 class="page-title">PORTFOLIO vs. NIFTY 500</h1>
+        <div class="subtitle">UNIVERSE: <span id="universe-text">NIFTY 500</span> &middot; BENCHMARK: <span id="ticker-text">^CRSLDX</span></div>
       </div>
-      <div class="header-right">
-        <div class="meta-row">
-          <span class="meta-label">BENCHMARK (^CRSLDX)</span>
-          <span class="meta-value tabular" id="bench-close-meta">—</span>
+      <div class="status-badge tabular">
+        <div class="status-item">
+          <span class="status-label">UPDATED:</span>
+          <span class="status-val" id="updated-at-val">—</span>
         </div>
-        <div class="meta-row">
-          <span class="meta-label">UPDATED</span>
-          <span class="meta-value tabular" id="updated-at-meta">—</span>
+        <div class="status-sep"></div>
+        <div class="status-item">
+          <span class="status-label">NIFTY 500 CLOSE:</span>
+          <span class="status-val" id="bench-close-val">—</span>
         </div>
       </div>
     </header>
 
-    <main id="app-content">
-      <!-- KPI Strip -->
-      <section class="kpi-strip" aria-label="Portfolio Key Metrics">
-        <article class="kpi-card">
-          <div class="kpi-label">PORTFOLIO RETURN</div>
-          <div class="kpi-value tabular" id="kpi-portfolio-return">—</div>
-          <div class="kpi-sub tabular" id="kpi-portfolio-sub">—</div>
-        </article>
-        <article class="kpi-card">
-          <div class="kpi-label">NIFTY 500 (MATCHED)</div>
-          <div class="kpi-value tabular" id="kpi-bench-return">—</div>
-          <div class="kpi-sub tabular" id="kpi-bench-sub">—</div>
-        </article>
-        <article class="kpi-card">
-          <div class="kpi-label">NET ALPHA</div>
-          <div class="kpi-value tabular" id="kpi-net-alpha">—</div>
-          <div class="kpi-sub tabular" id="kpi-alpha-sub">VS ^CRSLDX</div>
-        </article>
-        <article class="kpi-card">
-          <div class="kpi-label">MAX DRAWDOWN / WIN RATE</div>
-          <div class="kpi-value tabular" id="kpi-max-dd">—</div>
-          <div class="kpi-sub tabular" id="kpi-win-rate">—</div>
-        </article>
-      </section>
+    <!-- KPI Grid (4 Equal Columns, 1px hairline dividers) -->
+    <section class="kpi-grid" aria-label="Portfolio Key Metrics">
+      <div class="kpi-cell">
+        <div class="kpi-label">PORTFOLIO RETURN</div>
+        <div class="kpi-value tabular" id="kpi-portfolio-return">—</div>
+        <div class="kpi-sub tabular" id="kpi-portfolio-sub">—</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">NIFTY 500 (MATCHED)</div>
+        <div class="kpi-value tabular" id="kpi-bench-return">—</div>
+        <div class="kpi-sub tabular" id="kpi-bench-sub">—</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">NET ALPHA</div>
+        <div class="kpi-value tabular" id="kpi-net-alpha">—</div>
+        <div class="kpi-sub tabular" id="kpi-net-alpha-sub">VS ^CRSLDX</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">RISK / HIT RATE</div>
+        <div class="kpi-value kpi-value-sm tabular" id="kpi-risk-dd">—</div>
+        <div class="kpi-sub tabular" id="kpi-hit-rate">—</div>
+      </div>
+    </section>
 
-      <!-- Charts Panel -->
-      <section class="charts-panel" aria-label="Performance Charts">
-        <div class="panel-header">
-          <div class="panel-title-group">
-            <h2 class="section-title">Relative Performance &amp; Drawdown</h2>
-            <div class="legend">
-              <span class="legend-item">
-                <span class="legend-swatch swatch-portfolio"></span>PORTFOLIO
-              </span>
-              <span class="legend-item">
-                <span class="legend-swatch swatch-benchmark"></span>NIFTY 500
-              </span>
-            </div>
-          </div>
-          <div class="timeframe-bar" role="group" aria-label="Chart Timeframe">
-            <button type="button" class="tf-btn" data-tf="1M">1M</button>
-            <button type="button" class="tf-btn" data-tf="3M">3M</button>
-            <button type="button" class="tf-btn" data-tf="6M">6M</button>
-            <button type="button" class="tf-btn" data-tf="YTD">YTD</button>
-            <button type="button" class="tf-btn active" data-tf="ALL">ALL</button>
+    <!-- Charts Section -->
+    <section class="panel charts-section" aria-label="Performance Charts">
+      <div class="panel-header">
+        <div class="panel-title-wrap">
+          <h2 class="panel-heading">CUMULATIVE PERFORMANCE (TWR)</h2>
+          <div class="chart-legend">
+            <span class="legend-item"><span class="swatch swatch-port"></span>PORTFOLIO</span>
+            <span class="legend-item"><span class="swatch swatch-bench"></span>NIFTY 500</span>
           </div>
         </div>
-
-        <div class="chart-stack" id="chart-stack">
-          <div class="chart-block">
-            <div class="chart-sublabel">EQUITY CURVE (REBASED TO 0.00%)</div>
-            <div class="svg-wrap" id="equity-chart-wrap">
-              <svg id="equity-svg" class="chart-svg" preserveAspectRatio="none"></svg>
-            </div>
-          </div>
-
-          <div class="chart-divider"></div>
-
-          <div class="chart-block">
-            <div class="chart-sublabel">UNDERWATER DRAWDOWN (%)</div>
-            <div class="svg-wrap" id="drawdown-chart-wrap">
-              <svg id="drawdown-svg" class="chart-svg" preserveAspectRatio="none"></svg>
-            </div>
-          </div>
-
-          <div class="chart-tooltip tabular" id="chart-tooltip" hidden></div>
+        <div class="timeframe-group" role="group" aria-label="Timeframe Filter">
+          <button type="button" class="tf-btn" data-tf="1M">1M</button>
+          <button type="button" class="tf-btn" data-tf="3M">3M</button>
+          <button type="button" class="tf-btn" data-tf="6M">6M</button>
+          <button type="button" class="tf-btn" data-tf="YTD">YTD</button>
+          <button type="button" class="tf-btn active" data-tf="ALL">ALL</button>
         </div>
-      </section>
+      </div>
 
-      <!-- Holdings Ledger or 100% Cash State -->
-      <section class="ledger-panel" aria-label="Holdings Ledger">
-        <div class="panel-header">
-          <h2 class="section-title">Holdings Ledger</h2>
-          <div class="ledger-meta tabular" id="ledger-count-meta">0 POSITIONS</div>
-        </div>
+      <div class="chart-canvas-wrap equity-wrap">
+        <canvas id="equityChart"></canvas>
+      </div>
 
-        <div id="cash-state-banner" class="cash-state" hidden>
-          <div class="cash-title">100% CASH ALLOCATION</div>
-          <p class="cash-desc">
-            No active equity positions in <code>portfolio.csv</code>. Pipeline is running in benchmark-only mode tracking <strong>NIFTY 500 (^CRSLDX)</strong>.
-          </p>
-        </div>
+      <div class="subchart-header">
+        <h3 class="panel-subheading">UNDERWATER DRAWDOWN</h3>
+      </div>
 
-        <div class="table-scroll" id="ledger-table-wrap">
-          <table class="ledger-table">
-            <thead>
-              <tr>
-                <th data-sort="symbol" class="sortable">SYMBOL <span class="sort-ind"></span></th>
-                <th data-sort="name" class="sortable">NAME <span class="sort-ind"></span></th>
-                <th data-sort="buy_date" class="sortable">BUY DATE <span class="sort-ind"></span></th>
-                <th data-sort="buy_price" class="sortable num">BUY PRICE <span class="sort-ind"></span></th>
-                <th data-sort="last_close" class="sortable num">LAST CLOSE <span class="sort-ind"></span></th>
-                <th data-sort="weight_pct" class="sortable num">WEIGHT <span class="sort-ind"></span></th>
-                <th data-sort="return_pct" class="sortable num">RETURN <span class="sort-ind"></span></th>
-                <th data-sort="benchmark_return_since_buy_pct" class="sortable num">NIFTY 500 <span class="sort-ind"></span></th>
-                <th data-sort="alpha_pct" class="sortable num active-desc">ALPHA <span class="sort-ind">▼</span></th>
-                <th class="num">30D TREND</th>
-              </tr>
-            </thead>
-            <tbody id="ledger-tbody"></tbody>
-          </table>
-        </div>
-      </section>
-    </main>
+      <div class="chart-canvas-wrap drawdown-wrap">
+        <canvas id="drawdownChart"></canvas>
+      </div>
+    </section>
+
+    <!-- Holdings Ledger Section -->
+    <section class="panel ledger-section" aria-label="Active Holdings">
+      <div class="panel-header">
+        <h2 class="panel-heading">ACTIVE HOLDINGS <span class="count-tag tabular" id="holdings-count-tag">(0)</span></h2>
+      </div>
+
+      <div class="table-scroll">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th data-sort="symbol" class="sortable">STOCK <span class="sort-ind"></span></th>
+              <th data-sort="buy_date" class="sortable">BUY DATE <span class="sort-ind"></span></th>
+              <th data-sort="buy_price" class="sortable num">BUY PRICE (&#8377;) <span class="sort-ind"></span></th>
+              <th data-sort="last_close" class="sortable num">LAST CLOSE (&#8377;) <span class="sort-ind"></span></th>
+              <th class="num">30D TREND</th>
+              <th data-sort="weight_pct" class="sortable num">WEIGHT (%) <span class="sort-ind"></span></th>
+              <th data-sort="return_pct" class="sortable num">RETURN <span class="sort-ind"></span></th>
+              <th data-sort="alpha_pct" class="sortable num active-desc">VS. NIFTY 500 <span class="sort-ind">&darr;</span></th>
+            </tr>
+          </thead>
+          <tbody id="ledger-tbody"></tbody>
+        </table>
+      </div>
+    </section>
 
     <div id="error-banner" class="error-banner" hidden></div>
   </div>
