@@ -275,6 +275,22 @@
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        animation: { duration: 220, easing: "easeOutCubic" },
+        animations: {
+          x: { duration: 0 },
+          y: {
+            duration: 220,
+            easing: "easeOutCubic",
+            from: (ctx) =>
+              ctx.chart && ctx.chart.scales && ctx.chart.scales.y
+                ? ctx.chart.scales.y.getPixelForValue(0)
+                : 0,
+          },
+        },
+        transitions: {
+          resize: { animation: { duration: 0 } },
+          active: { animation: { duration: 0 } },
+        },
         interaction: { mode: "index", intersect: false, axis: "x" },
         plugins: {
           legend: { display: false },
@@ -359,6 +375,22 @@
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        animation: { duration: 220, easing: "easeOutCubic" },
+        animations: {
+          x: { duration: 0 },
+          y: {
+            duration: 220,
+            easing: "easeOutCubic",
+            from: (ctx) =>
+              ctx.chart && ctx.chart.scales && ctx.chart.scales.y
+                ? ctx.chart.scales.y.getPixelForValue(0)
+                : 0,
+          },
+        },
+        transitions: {
+          resize: { animation: { duration: 0 } },
+          active: { animation: { duration: 0 } },
+        },
         interaction: { mode: "index", intersect: false, axis: "x" },
         plugins: {
           legend: { display: false },
