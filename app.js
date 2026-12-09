@@ -3,10 +3,19 @@
 
   let state = null;
   let activeTimeframe = "ALL";
+  let activeMobileTab = "equity";
+  let currentSeries = [];
   let sortKey = "alpha_pct";
   let sortDir = "desc";
   let equityChart = null;
   let drawdownChart = null;
+
+  const mobileQuery = window.matchMedia("(max-width: 767px)");
+  const isMobile = () => mobileQuery.matches;
+  const SHORT_MONTHS = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ];
 
   function fmtPct(val, withSign = true) {
     if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
@@ -57,6 +66,34 @@
       return `${mDateTime[3]}-${mDateTime[2]}-${mDateTime[1]}${mDateTime[4]}`;
     }
     return s;
+  }
+
+  function formatDateShort(isoStr) {
+    if (!isoStr) return "";
+    const m = String(isoStr).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return isoStr;
+    const monthIdx = Number(m[2]) - 1;
+    return `${m[3]} ${SHORT_MONTHS[monthIdx] || m[2]}`;
+  }
+
+  function updateMobileReadout(pt) {
+    const roDate = document.getElementById("ro-date");
+    const roPort = document.getElementById("ro-port");
+    const roBench = document.getElementById("ro-bench");
+    const roAlpha = document.getElementById("ro-alpha");
+    if (!roDate || !pt) return;
+
+    const isDd = activeMobileTab === "drawdown";
+    const pVal = isDd ? pt.portfolio_drawdown_pct : pt.portfolio_return_pct;
+    const bVal = isDd ? pt.benchmark_drawdown_pct : pt.benchmark_return_pct;
+
+    roDate.textContent = formatDateDMY(pt.date);
+    roPort.textContent = fmtPct(pVal, !isDd);
+    roPort.className = `ro-val ${isDd ? (pVal < 0 ? "neg" : "neutral") : signalClass(pVal)}`;
+    roBench.textContent = fmtPct(bVal, !isDd);
+    roBench.className = `ro-val ${isDd ? (bVal < 0 ? "neg" : "neutral") : signalClass(bVal)}`;
+    roAlpha.textContent = fmtPct(pt.alpha_pct);
+    roAlpha.className = `ro-val ${signalClass(pt.alpha_pct)}`;
   }
 
   function renderHeader(data) {
@@ -161,13 +198,18 @@
 
   function renderCharts(series) {
     if (typeof Chart === "undefined") return;
+    currentSeries = series || [];
+    if (currentSeries.length) {
+      updateMobileReadout(currentSeries[currentSeries.length - 1]);
+    }
 
-    const labels = series.map((d) => d.date);
-    const portData = series.map((d) => d.portfolio_return_pct);
-    const benchData = series.map((d) => d.benchmark_return_pct);
-    const alphaData = series.map((d) => d.alpha_pct);
-    const portDdData = series.map((d) => d.portfolio_drawdown_pct);
-    const benchDdData = series.map((d) => d.benchmark_drawdown_pct);
+    const mobile = isMobile();
+    const labels = currentSeries.map((d) => d.date);
+    const portData = currentSeries.map((d) => d.portfolio_return_pct);
+    const benchData = currentSeries.map((d) => d.benchmark_return_pct);
+    const alphaData = currentSeries.map((d) => d.alpha_pct);
+    const portDdData = currentSeries.map((d) => d.portfolio_drawdown_pct);
+    const benchDdData = currentSeries.map((d) => d.benchmark_drawdown_pct);
 
     const commonTooltip = {
       backgroundColor: "#000000",
@@ -181,10 +223,25 @@
       padding: 10,
     };
 
+    const mobileExternalHandler = (context) => {
+      const tt = context.tooltip;
+      if (!tt || tt.opacity === 0 || !tt.dataPoints || !tt.dataPoints.length) {
+        if (currentSeries.length) {
+          updateMobileReadout(currentSeries[currentSeries.length - 1]);
+        }
+        return;
+      }
+      const idx = tt.dataPoints[0].dataIndex;
+      if (currentSeries[idx]) {
+        updateMobileReadout(currentSeries[idx]);
+      }
+    };
+
     if (equityChart) equityChart.destroy();
     if (drawdownChart) drawdownChart.destroy();
 
-    const eqCtx = document.getElementById("equityChart").getContext("2d");
+    const eqCanvas = document.getElementById("equityChart");
+    const eqCtx = eqCanvas.getContext("2d");
     equityChart = new Chart(eqCtx, {
       type: "line",
       data: {
@@ -196,6 +253,7 @@
             borderColor: "#FFFFFF",
             borderWidth: 2,
             pointRadius: 0,
+            pointHitRadius: mobile ? 20 : 6,
             pointHoverRadius: 4,
             pointHoverBackgroundColor: "#FFFFFF",
             tension: 0,
@@ -207,6 +265,7 @@
             borderWidth: 1.5,
             borderDash: [4, 4],
             pointRadius: 0,
+            pointHitRadius: mobile ? 20 : 6,
             pointHoverRadius: 3,
             pointHoverBackgroundColor: "#666666",
             tension: 0,
@@ -216,31 +275,34 @@
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        interaction: { mode: "index", intersect: false },
+        interaction: { mode: "index", intersect: false, axis: "x" },
         plugins: {
           legend: { display: false },
-          tooltip: {
-            ...commonTooltip,
-            callbacks: {
-              title: (items) => (items.length ? formatDateDMY(items[0].label) : ""),
-              label: (ctx) => `${ctx.dataset.label}: ${fmtPct(ctx.parsed.y)}`,
-              afterBody: (items) => {
-                if (!items.length) return [];
-                const idx = items[0].dataIndex;
-                return [`Spread (Alpha): ${fmtPct(alphaData[idx])}`];
+          tooltip: mobile
+            ? { enabled: false, external: mobileExternalHandler }
+            : {
+                ...commonTooltip,
+                callbacks: {
+                  title: (items) => (items.length ? formatDateDMY(items[0].label) : ""),
+                  label: (ctx) => `${ctx.dataset.label}: ${fmtPct(ctx.parsed.y)}`,
+                  afterBody: (items) => {
+                    if (!items.length) return [];
+                    const idx = items[0].dataIndex;
+                    return [`Spread (Alpha): ${fmtPct(alphaData[idx])}`];
+                  },
+                },
               },
-            },
-          },
         },
         scales: {
           x: {
             grid: { color: "#161616", drawBorder: false },
             ticks: {
               color: "#666666",
-              maxTicksLimit: 7,
+              maxTicksLimit: mobile ? 4 : 7,
               font: { family: "Inter, sans-serif", size: 10 },
               callback: function (value) {
-                return formatDateDMY(this.getLabelForValue(value));
+                const raw = this.getLabelForValue(value);
+                return mobile ? formatDateShort(raw) : formatDateDMY(raw);
               },
             },
           },
@@ -249,15 +311,20 @@
             grid: { color: "#161616", drawBorder: false },
             ticks: {
               color: "#666666",
+              maxTicksLimit: mobile ? 4 : 6,
               font: { family: "Inter, sans-serif", size: 10 },
-              callback: (v) => `${v > 0 ? "+" : ""}${Number(v).toFixed(1)}%`,
+              callback: (v) =>
+                mobile
+                  ? `${v > 0 ? "+" : ""}${Math.round(Number(v))}%`
+                  : `${v > 0 ? "+" : ""}${Number(v).toFixed(1)}%`,
             },
           },
         },
       },
     });
 
-    const ddCtx = document.getElementById("drawdownChart").getContext("2d");
+    const ddCanvas = document.getElementById("drawdownChart");
+    const ddCtx = ddCanvas.getContext("2d");
     drawdownChart = new Chart(ddCtx, {
       type: "line",
       data: {
@@ -271,6 +338,7 @@
             borderWidth: 1.5,
             fill: true,
             pointRadius: 0,
+            pointHitRadius: mobile ? 20 : 6,
             pointHoverRadius: 3,
             tension: 0,
           },
@@ -282,6 +350,7 @@
             borderWidth: 1.25,
             fill: true,
             pointRadius: 0,
+            pointHitRadius: mobile ? 20 : 6,
             pointHoverRadius: 3,
             tension: 0,
           },
@@ -290,26 +359,29 @@
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        interaction: { mode: "index", intersect: false },
+        interaction: { mode: "index", intersect: false, axis: "x" },
         plugins: {
           legend: { display: false },
-          tooltip: {
-            ...commonTooltip,
-            callbacks: {
-              title: (items) => (items.length ? formatDateDMY(items[0].label) : ""),
-              label: (ctx) => `${ctx.dataset.label}: ${fmtPct(ctx.parsed.y, false)}`,
-            },
-          },
+          tooltip: mobile
+            ? { enabled: false, external: mobileExternalHandler }
+            : {
+                ...commonTooltip,
+                callbacks: {
+                  title: (items) => (items.length ? formatDateDMY(items[0].label) : ""),
+                  label: (ctx) => `${ctx.dataset.label}: ${fmtPct(ctx.parsed.y, false)}`,
+                },
+              },
         },
         scales: {
           x: {
             grid: { color: "#161616", drawBorder: false },
             ticks: {
               color: "#666666",
-              maxTicksLimit: 7,
+              maxTicksLimit: mobile ? 4 : 7,
               font: { family: "Inter, sans-serif", size: 10 },
               callback: function (value) {
-                return formatDateDMY(this.getLabelForValue(value));
+                const raw = this.getLabelForValue(value);
+                return mobile ? formatDateShort(raw) : formatDateDMY(raw);
               },
             },
           },
@@ -321,7 +393,7 @@
               color: "#666666",
               maxTicksLimit: 4,
               font: { family: "Inter, sans-serif", size: 10 },
-              callback: (v) => `${Number(v).toFixed(1)}%`,
+              callback: (v) => `${Number(v).toFixed(mobile ? 0 : 1)}%`,
             },
           },
         },
@@ -398,6 +470,50 @@
           renderCharts(sliceAndRebase(state.chart_series || [], activeTimeframe));
         }
       });
+    });
+
+    document.querySelectorAll(".m-tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeMobileTab = btn.dataset.chart;
+        document.querySelectorAll(".m-tab-btn").forEach((b) => {
+          const isAct = b === btn;
+          b.classList.toggle("active", isAct);
+          b.setAttribute("aria-selected", isAct ? "true" : "false");
+        });
+
+        const eqWrap = document.getElementById("equity-wrapper");
+        const ddWrap = document.getElementById("drawdown-wrapper");
+        eqWrap.classList.toggle("is-active-chart", activeMobileTab === "equity");
+        ddWrap.classList.toggle("is-active-chart", activeMobileTab === "drawdown");
+
+        if (activeMobileTab === "equity" && equityChart) equityChart.resize();
+        if (activeMobileTab === "drawdown" && drawdownChart) drawdownChart.resize();
+
+        if (currentSeries.length) {
+          updateMobileReadout(currentSeries[currentSeries.length - 1]);
+        }
+      });
+    });
+
+    ["equityChart", "drawdownChart"].forEach((id) => {
+      const canvas = document.getElementById(id);
+      if (canvas) {
+        canvas.addEventListener(
+          "touchend",
+          () => {
+            if (isMobile() && currentSeries.length) {
+              updateMobileReadout(currentSeries[currentSeries.length - 1]);
+            }
+          },
+          { passive: true }
+        );
+      }
+    });
+
+    mobileQuery.addEventListener("change", () => {
+      if (state) {
+        renderCharts(sliceAndRebase(state.chart_series || [], activeTimeframe));
+      }
     });
 
     document.querySelectorAll(".ledger-table th.sortable").forEach((th) => {

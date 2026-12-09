@@ -254,6 +254,17 @@ body {
 }
 
 /* Charts */
+.mobile-chart-tabs,
+.mobile-readout {
+  display: none;
+}
+
+.chart-wrapper {
+  display: block;
+  position: relative;
+  width: 100%;
+}
+
 .chart-canvas-wrap {
   position: relative;
   width: 100%;
@@ -385,6 +396,105 @@ body {
   }
   .kpi-cell:nth-last-child(-n + 2) {
     border-bottom: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .charts-section {
+    display: flex;
+    flex-direction: column;
+  }
+  .charts-section .panel-header {
+    display: contents;
+  }
+  .charts-section .panel-title-wrap {
+    order: 1;
+    padding: 12px 12px;
+    border-bottom: 1px solid var(--border);
+    justify-content: space-between;
+  }
+  .mobile-chart-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    order: 2;
+    border-bottom: 1px solid var(--border);
+  }
+  .m-tab-btn {
+    background: var(--bg-canvas);
+    color: var(--text-muted);
+    border: none;
+    border-right: 1px solid var(--border);
+    border-radius: 0;
+    min-height: 36px;
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+  }
+  .m-tab-btn:last-child {
+    border-right: none;
+  }
+  .m-tab-btn.active {
+    background: var(--text-primary);
+    color: var(--bg-canvas);
+  }
+  .mobile-readout {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    order: 3;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 10px;
+    gap: 6px;
+    font-size: 11px;
+    background-color: #050505;
+  }
+  .ro-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .ro-lbl {
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+  }
+  .ro-val {
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chart-wrapper {
+    display: none;
+    order: 4;
+  }
+  .chart-wrapper.is-active-chart {
+    display: block;
+  }
+  .subchart-header {
+    display: none;
+  }
+  .chart-canvas-wrap {
+    padding: 8px 4px 4px;
+  }
+  .equity-wrap,
+  .drawdown-wrap {
+    height: 240px;
+  }
+  .charts-section .timeframe-group {
+    order: 5;
+    display: flex;
+    width: 100%;
+    border: none;
+    border-top: 1px solid var(--border);
+  }
+  .charts-section .tf-btn {
+    flex: 1;
+    min-height: 36px;
+    padding: 0 4px;
   }
 }
 

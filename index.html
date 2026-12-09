@@ -77,16 +77,33 @@
         </div>
       </div>
 
-      <div class="chart-canvas-wrap equity-wrap">
-        <canvas id="equityChart"></canvas>
+      <!-- Mobile Tab Switcher (<768px only) -->
+      <div class="mobile-chart-tabs" role="tablist" aria-label="Mobile Chart View">
+        <button type="button" class="m-tab-btn active" data-chart="equity" role="tab" aria-selected="true">EQUITY CURVE</button>
+        <button type="button" class="m-tab-btn" data-chart="drawdown" role="tab" aria-selected="false">DRAWDOWN</button>
       </div>
 
-      <div class="subchart-header">
-        <h3 class="panel-subheading">UNDERWATER DRAWDOWN</h3>
+      <!-- Mobile Docked Live Readout (<768px only) -->
+      <div id="mobileChartReadout" class="mobile-readout tabular" aria-live="polite">
+        <div class="ro-cell"><span class="ro-lbl">DATE</span><span class="ro-val" id="ro-date">—</span></div>
+        <div class="ro-cell"><span class="ro-lbl">PORTFOLIO</span><span class="ro-val" id="ro-port">—</span></div>
+        <div class="ro-cell"><span class="ro-lbl">NIFTY 500</span><span class="ro-val" id="ro-bench">—</span></div>
+        <div class="ro-cell"><span class="ro-lbl">ALPHA</span><span class="ro-val" id="ro-alpha">—</span></div>
       </div>
 
-      <div class="chart-canvas-wrap drawdown-wrap">
-        <canvas id="drawdownChart"></canvas>
+      <div class="chart-wrapper is-active-chart" id="equity-wrapper">
+        <div class="chart-canvas-wrap equity-wrap">
+          <canvas id="equityChart"></canvas>
+        </div>
+      </div>
+
+      <div class="chart-wrapper" id="drawdown-wrapper">
+        <div class="subchart-header">
+          <h3 class="panel-subheading">UNDERWATER DRAWDOWN</h3>
+        </div>
+        <div class="chart-canvas-wrap drawdown-wrap">
+          <canvas id="drawdownChart"></canvas>
+        </div>
       </div>
     </section>
 
