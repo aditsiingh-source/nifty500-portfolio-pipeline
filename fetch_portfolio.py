@@ -10,8 +10,14 @@ OUTPUT_FILE = "data/portfolio_state.json"
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
+def normalize_series(series: pd.Series) -> pd.Series:
+    s = series.dropna().copy()
+    s.index = pd.to_datetime(s.index).tz_localize(None).normalize()
+    return s[~s.index.duplicated(keep="last")].sort_index()
+
+
 def get_close_on_or_after(series: pd.Series, target_date: str) -> float | None:
-    target = pd.Timestamp(target_date)
+    target = pd.Timestamp(target_date).normalize()
     subset = series[series.index >= target]
     return float(subset.iloc[0]) if not subset.empty else None
 
@@ -29,20 +35,22 @@ def main():
 
     # 2. Always fetch NIFTY 500 (^CRSLDX)
     if has_stocks:
-        earliest_buy = pd.to_datetime(df["buy_date"]).min()
-        start_date = (earliest_buy - timedelta(days=7)).strftime("%Y-%m-%d")
+        earliest_buy = pd.to_datetime(df["buy_date"]).min().normalize()
+        fetch_start = (earliest_buy - timedelta(days=10)).strftime("%Y-%m-%d")
     else:
-        start_date = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+        earliest_buy = None
+        fetch_start = (datetime.now() - timedelta(days=45)).strftime("%Y-%m-%d")
 
-    bench_hist = yf.Ticker(BENCHMARK_TICKER).history(start=start_date)["Close"].dropna()
+    raw_bench = yf.Ticker(BENCHMARK_TICKER).history(start=fetch_start)["Close"]
+    bench_hist = normalize_series(raw_bench)
     if bench_hist.empty:
         raise RuntimeError(f"Failed to fetch benchmark data for {BENCHMARK_TICKER}")
 
-    bench_hist.index = bench_hist.index.tz_localize(None)
     bench_last_close = round(float(bench_hist.iloc[-1]), 2)
     bench_last_date = bench_hist.index[-1].strftime("%Y-%m-%d")
 
     holdings = []
+    stock_histories: dict[str, dict] = {}
 
     # 3. Fetch ONLY active portfolio stocks (0 API calls if empty)
     if has_stocks:
@@ -53,20 +61,24 @@ def main():
         for _, row in df.iterrows():
             raw_symbol = str(row["symbol"]).strip().upper()
             yf_symbol = f"{raw_symbol}.NS"
-            buy_date = str(row["buy_date"]).strip()
+            buy_date_str = str(row["buy_date"]).strip()
+            buy_ts = pd.Timestamp(buy_date_str).normalize()
             buy_price = float(row["buy_price"])
             weight = equal_w if use_equal_weight else float(row["weight"])
 
-            stock_hist = yf.Ticker(yf_symbol).history(period="7d")["Close"].dropna()
+            stock_fetch_start = (buy_ts - timedelta(days=10)).strftime("%Y-%m-%d")
+            raw_stock = yf.Ticker(yf_symbol).history(start=stock_fetch_start)["Close"]
+            stock_hist = normalize_series(raw_stock)
+
             if stock_hist.empty:
                 print(f"WARNING: No price data returned for {yf_symbol}, skipping.")
                 continue
 
             last_close = round(float(stock_hist.iloc[-1]), 2)
-            last_date = stock_hist.index[-1].tz_localize(None).strftime("%Y-%m-%d")
+            last_date = stock_hist.index[-1].strftime("%Y-%m-%d")
             stock_return_pct = round(((last_close - buy_price) / buy_price) * 100, 2)
 
-            bench_at_buy = get_close_on_or_after(bench_hist, buy_date)
+            bench_at_buy = get_close_on_or_after(bench_hist, buy_date_str)
             if bench_at_buy:
                 bench_ret_since_buy = round(((bench_last_close - bench_at_buy) / bench_at_buy) * 100, 2)
                 alpha_pct = round(stock_return_pct - bench_ret_since_buy, 2)
@@ -74,10 +86,12 @@ def main():
                 bench_ret_since_buy = None
                 alpha_pct = None
 
+            sparkline = [round(float(v), 2) for v in stock_hist.tail(30).tolist()]
+
             holdings.append({
                 "symbol": raw_symbol,
                 "name": str(row["name"]).strip(),
-                "buy_date": buy_date,
+                "buy_date": buy_date_str,
                 "buy_price": buy_price,
                 "last_close": last_close,
                 "last_date": last_date,
@@ -85,9 +99,115 @@ def main():
                 "return_pct": stock_return_pct,
                 "benchmark_return_since_buy_pct": bench_ret_since_buy,
                 "alpha_pct": alpha_pct,
+                "sparkline": sparkline,
             })
 
-    # 4. Compute portfolio-level summary
+            stock_histories[raw_symbol] = {
+                "series": stock_hist,
+                "buy_ts": buy_ts,
+                "buy_price": buy_price,
+                "weight": weight,
+            }
+
+    # 4. Build daily rebased equity curve & underwater drawdown series
+    chart_series = []
+    max_port_dd = 0.0
+    max_bench_dd = 0.0
+
+    if holdings:
+        chart_bench = bench_hist[bench_hist.index >= earliest_buy]
+        if chart_bench.empty:
+            chart_bench = bench_hist.tail(30)
+
+        trading_dates = chart_bench.index
+        bench_base = float(chart_bench.iloc[0])
+
+        # Align each stock's closing prices to the benchmark trading calendar
+        aligned_prices = {}
+        first_active_date = {}
+        for sym, meta in stock_histories.items():
+            s = meta["series"].reindex(trading_dates).ffill()
+            aligned_prices[sym] = s
+            valid_dates = trading_dates[(trading_dates >= meta["buy_ts"]) & s.notna()]
+            first_active_date[sym] = valid_dates[0] if len(valid_dates) > 0 else None
+
+        port_index = 100.0
+        port_peak = 100.0
+        bench_peak = 100.0
+
+        for idx, dt in enumerate(trading_dates):
+            # Benchmark rebased index & drawdown
+            bench_index = (float(chart_bench.iloc[idx]) / bench_base) * 100.0
+            bench_peak = max(bench_peak, bench_index)
+            bench_dd = round(((bench_index - bench_peak) / bench_peak) * 100.0, 2)
+            max_bench_dd = min(max_bench_dd, bench_dd)
+
+            # Portfolio TWR daily return across active holdings
+            weighted_ret_sum = 0.0
+            active_weight_sum = 0.0
+
+            for sym, meta in stock_histories.items():
+                start_dt = first_active_date[sym]
+                if start_dt is None or dt < start_dt:
+                    continue
+
+                curr_price = aligned_prices[sym].iloc[idx]
+                if pd.isna(curr_price):
+                    continue
+
+                if dt == start_dt:
+                    daily_ret = (float(curr_price) - meta["buy_price"]) / meta["buy_price"]
+                else:
+                    prev_price = aligned_prices[sym].iloc[idx - 1]
+                    if pd.isna(prev_price) or prev_price <= 0:
+                        continue
+                    daily_ret = (float(curr_price) - float(prev_price)) / float(prev_price)
+
+                weighted_ret_sum += daily_ret * meta["weight"]
+                active_weight_sum += meta["weight"]
+
+            if active_weight_sum > 0:
+                port_daily_ret = weighted_ret_sum / active_weight_sum
+                port_index *= (1.0 + port_daily_ret)
+
+            port_peak = max(port_peak, port_index)
+            port_dd = round(((port_index - port_peak) / port_peak) * 100.0, 2)
+            max_port_dd = min(max_port_dd, port_dd)
+
+            port_ret_pct = round(port_index - 100.0, 2)
+            bench_ret_pct = round(bench_index - 100.0, 2)
+
+            chart_series.append({
+                "date": dt.strftime("%Y-%m-%d"),
+                "portfolio_return_pct": port_ret_pct,
+                "benchmark_return_pct": bench_ret_pct,
+                "alpha_pct": round(port_ret_pct - bench_ret_pct, 2),
+                "portfolio_drawdown_pct": port_dd,
+                "benchmark_drawdown_pct": bench_dd,
+            })
+    else:
+        # 100% cash mode: last 30 trading days of NIFTY 500 only
+        chart_bench = bench_hist.tail(30)
+        bench_base = float(chart_bench.iloc[0])
+        bench_peak = 100.0
+
+        for idx, dt in enumerate(chart_bench.index):
+            bench_index = (float(chart_bench.iloc[idx]) / bench_base) * 100.0
+            bench_peak = max(bench_peak, bench_index)
+            bench_dd = round(((bench_index - bench_peak) / bench_peak) * 100.0, 2)
+            max_bench_dd = min(max_bench_dd, bench_dd)
+            bench_ret_pct = round(bench_index - 100.0, 2)
+
+            chart_series.append({
+                "date": dt.strftime("%Y-%m-%d"),
+                "portfolio_return_pct": 0.0,
+                "benchmark_return_pct": bench_ret_pct,
+                "alpha_pct": round(-bench_ret_pct, 2),
+                "portfolio_drawdown_pct": 0.0,
+                "benchmark_drawdown_pct": bench_dd,
+            })
+
+    # 5. Compute portfolio-level summary
     if holdings:
         w_sum = sum(h["weight_pct"] for h in holdings) or 1.0
         port_return = round(sum(h["return_pct"] * h["weight_pct"] for h in holdings) / w_sum, 2)
@@ -101,10 +221,12 @@ def main():
         else:
             bench_matched_ret = None
             net_alpha = None
+        beating_count = sum(1 for h in holdings if h["alpha_pct"] is not None and h["alpha_pct"] > 0)
     else:
         port_return = 0.0
         bench_matched_ret = 0.0
         net_alpha = 0.0
+        beating_count = 0
 
     payload = {
         "updated_at_ist": datetime.now(IST).strftime("%Y-%m-%d %H:%M IST"),
@@ -118,11 +240,15 @@ def main():
         "summary": {
             "portfolio_active": len(holdings) > 0,
             "holdings_count": len(holdings),
+            "beating_benchmark_count": beating_count,
             "portfolio_return_pct": port_return,
             "benchmark_matched_return_pct": bench_matched_ret,
             "net_alpha_pct": net_alpha,
+            "max_drawdown_pct": max_port_dd,
+            "benchmark_max_drawdown_pct": max_bench_dd,
         },
         "holdings": holdings,
+        "chart_series": chart_series,
     }
 
     with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
@@ -130,7 +256,8 @@ def main():
 
     print(
         f"SUCCESS | NIFTY 500: {bench_last_close} ({bench_last_date}) | "
-        f"Holdings: {len(holdings)} | Portfolio Return: {port_return}%"
+        f"Holdings: {len(holdings)} | Chart Points: {len(chart_series)} | "
+        f"Max DD: {max_port_dd}% vs Bench {max_bench_dd}%"
     )
 
 
