@@ -1,292 +1,138 @@
-#!/usr/bin/env python3
-"""Fetch NIFTY 500 (^CRSLDX) and conditional portfolio stock prices into data/portfolio_state.json."""
-
-from __future__ import annotations
-
-import argparse
-import csv
 import json
 import os
-import sys
-import tempfile
-import time
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from typing import Any
-
+from datetime import datetime, timezone, timedelta
+import pandas as pd
 import yfinance as yf
 
-BENCHMARK_SYMBOL = "^CRSLDX"
-BENCHMARK_NAME = "NIFTY 500"
+BENCHMARK_TICKER = "^CRSLDX"  # NIFTY 500 on Yahoo Finance
+PORTFOLIO_FILE = "portfolio.csv"
+OUTPUT_FILE = "data/portfolio_state.json"
 IST = timezone(timedelta(hours=5, minutes=30))
 
-ROOT_DIR = Path(__file__).resolve().parent
-DEFAULT_PORTFOLIO_PATH = ROOT_DIR / "portfolio.csv"
-DEFAULT_OUTPUT_PATH = ROOT_DIR / "data" / "portfolio_state.json"
+
+def get_close_on_or_after(series: pd.Series, target_date: str) -> float | None:
+    target = pd.Timestamp(target_date)
+    subset = series[series.index >= target]
+    return float(subset.iloc[0]) if not subset.empty else None
 
 
-def load_portfolio(csv_path: Path) -> list[dict[str, Any]]:
-    if not csv_path.exists():
-        return []
-    holdings: list[dict[str, Any]] = []
-    with csv_path.open("r", newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            symbol = (row.get("symbol") or "").strip().upper()
-            if not symbol:
+def main():
+    os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
+
+    # 1. Load portfolio.csv safely
+    if os.path.exists(PORTFOLIO_FILE) and os.path.getsize(PORTFOLIO_FILE) > 0:
+        df = pd.read_csv(PORTFOLIO_FILE).dropna(subset=["symbol", "buy_date", "buy_price"])
+    else:
+        df = pd.DataFrame(columns=["symbol", "name", "buy_date", "buy_price", "weight"])
+
+    has_stocks = not df.empty
+
+    # 2. Always fetch NIFTY 500 (^CRSLDX)
+    if has_stocks:
+        earliest_buy = pd.to_datetime(df["buy_date"]).min()
+        start_date = (earliest_buy - timedelta(days=7)).strftime("%Y-%m-%d")
+    else:
+        start_date = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+
+    bench_hist = yf.Ticker(BENCHMARK_TICKER).history(start=start_date)["Close"].dropna()
+    if bench_hist.empty:
+        raise RuntimeError(f"Failed to fetch benchmark data for {BENCHMARK_TICKER}")
+
+    bench_hist.index = bench_hist.index.tz_localize(None)
+    bench_last_close = round(float(bench_hist.iloc[-1]), 2)
+    bench_last_date = bench_hist.index[-1].strftime("%Y-%m-%d")
+
+    holdings = []
+
+    # 3. Fetch ONLY active portfolio stocks (0 API calls if empty)
+    if has_stocks:
+        total_weight = df["weight"].fillna(0).sum()
+        use_equal_weight = total_weight <= 0
+        equal_w = round(100.0 / len(df), 2)
+
+        for _, row in df.iterrows():
+            raw_symbol = str(row["symbol"]).strip().upper()
+            yf_symbol = f"{raw_symbol}.NS"
+            buy_date = str(row["buy_date"]).strip()
+            buy_price = float(row["buy_price"])
+            weight = equal_w if use_equal_weight else float(row["weight"])
+
+            stock_hist = yf.Ticker(yf_symbol).history(period="7d")["Close"].dropna()
+            if stock_hist.empty:
+                print(f"WARNING: No price data returned for {yf_symbol}, skipping.")
                 continue
-            qty = float((row.get("quantity") or "0").strip())
-            avg_price = float((row.get("avg_buy_price") or "0").strip())
-            if qty <= 0:
-                continue
-            holdings.append(
-                {
-                    "symbol": symbol,
-                    "quantity": qty,
-                    "avg_buy_price": avg_price,
-                    "buy_date": (row.get("buy_date") or "").strip(),
-                    "notes": (row.get("notes") or "").strip(),
-                }
+
+            last_close = round(float(stock_hist.iloc[-1]), 2)
+            last_date = stock_hist.index[-1].tz_localize(None).strftime("%Y-%m-%d")
+            stock_return_pct = round(((last_close - buy_price) / buy_price) * 100, 2)
+
+            bench_at_buy = get_close_on_or_after(bench_hist, buy_date)
+            if bench_at_buy:
+                bench_ret_since_buy = round(((bench_last_close - bench_at_buy) / bench_at_buy) * 100, 2)
+                alpha_pct = round(stock_return_pct - bench_ret_since_buy, 2)
+            else:
+                bench_ret_since_buy = None
+                alpha_pct = None
+
+            holdings.append({
+                "symbol": raw_symbol,
+                "name": str(row["name"]).strip(),
+                "buy_date": buy_date,
+                "buy_price": buy_price,
+                "last_close": last_close,
+                "last_date": last_date,
+                "weight_pct": weight,
+                "return_pct": stock_return_pct,
+                "benchmark_return_since_buy_pct": bench_ret_since_buy,
+                "alpha_pct": alpha_pct,
+            })
+
+    # 4. Compute portfolio-level summary
+    if holdings:
+        w_sum = sum(h["weight_pct"] for h in holdings) or 1.0
+        port_return = round(sum(h["return_pct"] * h["weight_pct"] for h in holdings) / w_sum, 2)
+        valid_bench = [h for h in holdings if h["benchmark_return_since_buy_pct"] is not None]
+        if valid_bench:
+            vb_w_sum = sum(h["weight_pct"] for h in valid_bench) or 1.0
+            bench_matched_ret = round(
+                sum(h["benchmark_return_since_buy_pct"] * h["weight_pct"] for h in valid_bench) / vb_w_sum, 2
             )
-    return holdings
+            net_alpha = round(port_return - bench_matched_ret, 2)
+        else:
+            bench_matched_ret = None
+            net_alpha = None
+    else:
+        port_return = 0.0
+        bench_matched_ret = 0.0
+        net_alpha = 0.0
 
-
-def fetch_close_series(
-    symbol: str, period: str = "3mo", retries: int = 3
-) -> list[dict[str, Any]]:
-    for attempt in range(1, retries + 1):
-        ticker = yf.Ticker(symbol)
-        hist = ticker.history(period=period, interval="1d", auto_adjust=False)
-        if hist is not None and not hist.empty and "Close" in hist.columns:
-            closes = hist["Close"].dropna()
-            series: list[dict[str, Any]] = []
-            for idx, val in closes.items():
-                dt_str = idx.strftime("%Y-%m-%d")
-                series.append({"date": dt_str, "close": round(float(val), 4)})
-            if series:
-                return series
-        if attempt < retries:
-            time.sleep(2 * attempt)
-    return []
-
-
-def build_benchmark_payload() -> dict[str, Any]:
-    series = fetch_close_series(BENCHMARK_SYMBOL, period="3mo")
-    if not series:
-        raise RuntimeError(f"Failed to fetch benchmark data for {BENCHMARK_SYMBOL}.")
-
-    latest = series[-1]
-    prev = series[-2] if len(series) >= 2 else None
-    latest_close = latest["close"]
-    prev_close = prev["close"] if prev else None
-    change = round(latest_close - prev_close, 4) if prev_close is not None else None
-    change_pct = (
-        round((change / prev_close) * 100.0, 4)
-        if change is not None and prev_close
-        else None
-    )
-
-    return {
-        "symbol": BENCHMARK_SYMBOL,
-        "name": BENCHMARK_NAME,
-        "latest_close": latest_close,
-        "previous_close": prev_close,
-        "change": change,
-        "change_pct": change_pct,
-        "as_of_date": latest["date"],
-        "history": series,
-    }
-
-
-def build_portfolio_state(portfolio_path: Path) -> dict[str, Any]:
-    now_utc = datetime.now(timezone.utc)
-    now_ist = now_utc.astimezone(IST)
-
-    holdings = load_portfolio(portfolio_path)
-    benchmark = build_benchmark_payload()
-
-    if not holdings:
-        # Strict Rule 2: Zero stock API calls when portfolio.csv has zero rows (100% cash).
-        return {
-            "generated_at_utc": now_utc.isoformat(),
-            "generated_at_ist": now_ist.isoformat(),
-            "benchmark": benchmark,
-            "summary": {
-                "holdings_count": 0,
-                "is_cash_only": True,
-                "total_invested": 0.0,
-                "total_current_value": 0.0,
-                "total_unrealized_pnl": 0.0,
-                "total_unrealized_pnl_pct": None,
-                "day_pnl": 0.0,
-                "day_pnl_pct": None,
-            },
-            "holdings": [],
-        }
-
-    unique_symbols = sorted({h["symbol"] for h in holdings})
-    price_cache: dict[str, list[dict[str, Any]]] = {}
-    for sym in unique_symbols:
-        price_cache[sym] = fetch_close_series(sym, period="1mo")
-
-    enriched_holdings: list[dict[str, Any]] = []
-    total_invested = 0.0
-    total_current_value = 0.0
-    total_prev_value = 0.0
-    total_day_pnl = 0.0
-
-    for h in holdings:
-        sym = h["symbol"]
-        qty = h["quantity"]
-        avg_price = h["avg_buy_price"]
-        invested = round(qty * avg_price, 2)
-        total_invested += invested
-
-        series = price_cache.get(sym, [])
-        if not series:
-            enriched_holdings.append(
-                {
-                    **h,
-                    "latest_close": None,
-                    "previous_close": None,
-                    "as_of_date": None,
-                    "day_change": None,
-                    "day_change_pct": None,
-                    "invested_value": invested,
-                    "current_value": None,
-                    "unrealized_pnl": None,
-                    "unrealized_pnl_pct": None,
-                    "weight_pct": None,
-                    "fetch_status": "error",
-                }
-            )
-            continue
-
-        latest = series[-1]
-        prev = series[-2] if len(series) >= 2 else None
-        latest_close = latest["close"]
-        prev_close = prev["close"] if prev else None
-
-        current_val = round(qty * latest_close, 2)
-        unrealized_pnl = round(current_val - invested, 2)
-        unrealized_pnl_pct = (
-            round((unrealized_pnl / invested) * 100.0, 2) if invested > 0 else None
-        )
-
-        day_change = (
-            round(latest_close - prev_close, 4) if prev_close is not None else None
-        )
-        day_change_pct = (
-            round((day_change / prev_close) * 100.0, 2)
-            if day_change is not None and prev_close
-            else None
-        )
-        holding_day_pnl = (
-            round(qty * day_change, 2) if day_change is not None else 0.0
-        )
-
-        total_current_value += current_val
-        total_prev_value += qty * prev_close if prev_close is not None else current_val
-        total_day_pnl += holding_day_pnl
-
-        enriched_holdings.append(
-            {
-                **h,
-                "latest_close": latest_close,
-                "previous_close": prev_close,
-                "as_of_date": latest["date"],
-                "day_change": day_change,
-                "day_change_pct": day_change_pct,
-                "invested_value": invested,
-                "current_value": current_val,
-                "unrealized_pnl": unrealized_pnl,
-                "unrealized_pnl_pct": unrealized_pnl_pct,
-                "weight_pct": None,
-                "fetch_status": "ok",
-            }
-        )
-
-    for item in enriched_holdings:
-        if item["current_value"] is not None and total_current_value > 0:
-            item["weight_pct"] = round(
-                (item["current_value"] / total_current_value) * 100.0, 2
-            )
-
-    total_invested = round(total_invested, 2)
-    total_current_value = round(total_current_value, 2)
-    total_unrealized_pnl = round(total_current_value - total_invested, 2)
-    total_unrealized_pnl_pct = (
-        round((total_unrealized_pnl / total_invested) * 100.0, 2)
-        if total_invested > 0
-        else None
-    )
-    total_day_pnl = round(total_day_pnl, 2)
-    day_pnl_pct = (
-        round((total_day_pnl / total_prev_value) * 100.0, 2)
-        if total_prev_value > 0
-        else None
-    )
-
-    return {
-        "generated_at_utc": now_utc.isoformat(),
-        "generated_at_ist": now_ist.isoformat(),
-        "benchmark": benchmark,
-        "summary": {
-            "holdings_count": len(enriched_holdings),
-            "is_cash_only": False,
-            "total_invested": total_invested,
-            "total_current_value": total_current_value,
-            "total_unrealized_pnl": total_unrealized_pnl,
-            "total_unrealized_pnl_pct": total_unrealized_pnl_pct,
-            "day_pnl": total_day_pnl,
-            "day_pnl_pct": day_pnl_pct,
+    payload = {
+        "updated_at_ist": datetime.now(IST).strftime("%Y-%m-%d %H:%M IST"),
+        "universe": "NIFTY 500",
+        "benchmark": {
+            "name": "NIFTY 500",
+            "ticker": BENCHMARK_TICKER,
+            "last_close": bench_last_close,
+            "last_date": bench_last_date,
         },
-        "holdings": enriched_holdings,
+        "summary": {
+            "portfolio_active": len(holdings) > 0,
+            "holdings_count": len(holdings),
+            "portfolio_return_pct": port_return,
+            "benchmark_matched_return_pct": bench_matched_ret,
+            "net_alpha_pct": net_alpha,
+        },
+        "holdings": holdings,
     }
 
+    with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
 
-def write_json_atomic(output_path: Path, payload: dict[str, Any]) -> None:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=".portfolio_state_", suffix=".json.tmp", dir=str(output_path.parent)
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
-            f.write("\n")
-        os.replace(tmp_name, output_path)
-    except Exception:
-        if os.path.exists(tmp_name):
-            os.unlink(tmp_name)
-        raise
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Fetch NIFTY 500 benchmark and conditional portfolio prices."
-    )
-    parser.add_argument(
-        "--portfolio",
-        default=str(DEFAULT_PORTFOLIO_PATH),
-        help=f"Path to portfolio.csv (default: {DEFAULT_PORTFOLIO_PATH})",
-    )
-    parser.add_argument(
-        "--output",
-        default=str(DEFAULT_OUTPUT_PATH),
-        help=f"Output JSON path (default: {DEFAULT_OUTPUT_PATH})",
-    )
-    args = parser.parse_args(argv)
-
-    state = build_portfolio_state(Path(args.portfolio))
-    write_json_atomic(Path(args.output), state)
     print(
-        f"Updated {args.output}: "
-        f"benchmark={state['benchmark']['latest_close']} ({state['benchmark']['as_of_date']}), "
-        f"holdings={state['summary']['holdings_count']}, "
-        f"cash_only={state['summary']['is_cash_only']}"
+        f"SUCCESS | NIFTY 500: {bench_last_close} ({bench_last_date}) | "
+        f"Holdings: {len(holdings)} | Portfolio Return: {port_return}%"
     )
-    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

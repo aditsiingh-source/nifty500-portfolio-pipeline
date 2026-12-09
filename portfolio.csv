@@ -1,1 +1,3 @@
-symbol,quantity,avg_buy_price,buy_date,notes
+symbol,name,buy_date,buy_price,weight
+RELIANCE,Reliance Industries,2026-10-15,1280.5,50.0
+TRENT,Trent Ltd,2026-11-04,6420.0,50.0
