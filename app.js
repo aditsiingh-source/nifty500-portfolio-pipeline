@@ -363,23 +363,31 @@
     });
 
     tbody.innerHTML = sorted
-      .map(
-        (h) => `
+      .map((h) => {
+        const displayBuyPrice = h.adjusted_buy_price ?? h.buy_price;
+        const splitTag =
+          Number(h.split_factor) > 1
+            ? `<div class="stock-name">ADJ &middot; ${h.split_factor}x SPLIT</div>`
+            : "";
+        return `
       <tr>
         <td>
           <div class="stock-symbol">${h.symbol}</div>
           <div class="stock-name">${h.name || "—"}</div>
         </td>
         <td class="tabular">${formatDateDMY(h.buy_date)}</td>
-        <td class="num tabular">${fmtPrice(h.buy_price)}</td>
+        <td class="num tabular">
+          <div>${fmtPrice(displayBuyPrice)}</div>
+          ${splitTag}
+        </td>
         <td class="num tabular">${fmtPrice(h.last_close)}</td>
         <td class="num spark-cell">${renderSparkline(h.sparkline)}</td>
         <td class="num tabular">${h.weight_pct != null ? Number(h.weight_pct).toFixed(1) + "%" : "—"}</td>
         <td class="num tabular ${signalClass(h.return_pct)}">${fmtPct(h.return_pct)}</td>
         <td class="num tabular ${signalClass(h.alpha_pct)}">${fmtPct(h.alpha_pct)}</td>
       </tr>
-    `
-      )
+    `;
+      })
       .join("");
   }
 

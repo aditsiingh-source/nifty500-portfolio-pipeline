@@ -74,20 +74,39 @@ def main():
             weight = equal_w if use_equal_weight else float(row["weight"])
 
             stock_fetch_start = (buy_ts - timedelta(days=10)).strftime("%Y-%m-%d")
-            raw_stock = yf.Ticker(yf_symbol).history(start=stock_fetch_start)["Close"]
-            stock_hist = normalize_series(raw_stock)
+            hist_df = yf.Ticker(yf_symbol).history(
+                start=stock_fetch_start, auto_adjust=True, actions=True
+            )
+            stock_hist = (
+                normalize_series(hist_df["Close"])
+                if not hist_df.empty and "Close" in hist_df.columns
+                else pd.Series(dtype=float)
+            )
 
             if stock_hist.empty:
                 print(f"WARNING: No price data returned for {yf_symbol}, skipping.")
                 continue
 
+            splits = (
+                normalize_series(hist_df["Stock Splits"])
+                if "Stock Splits" in hist_df.columns
+                else pd.Series(dtype=float)
+            )
+            post_buy_splits = splits[(splits.index > buy_ts) & (splits > 0)]
+            split_factor = float(post_buy_splits.prod()) if not post_buy_splits.empty else 1.0
+            adjusted_buy_price = round(buy_price / split_factor, 2)
+
             last_close = round(float(stock_hist.iloc[-1]), 2)
             last_date = stock_hist.index[-1].strftime("%Y-%m-%d")
-            stock_return_pct = round(((last_close - buy_price) / buy_price) * 100, 2)
+            stock_return_pct = round(
+                ((last_close - adjusted_buy_price) / adjusted_buy_price) * 100, 2
+            )
 
             bench_at_buy = get_close_on_or_after(bench_hist, buy_date_str)
             if bench_at_buy:
-                bench_ret_since_buy = round(((bench_last_close - bench_at_buy) / bench_at_buy) * 100, 2)
+                bench_ret_since_buy = round(
+                    ((bench_last_close - bench_at_buy) / bench_at_buy) * 100, 2
+                )
                 alpha_pct = round(stock_return_pct - bench_ret_since_buy, 2)
             else:
                 bench_ret_since_buy = None
@@ -100,6 +119,8 @@ def main():
                 "name": str(row["name"]).strip(),
                 "buy_date": buy_date_str,
                 "buy_price": buy_price,
+                "adjusted_buy_price": adjusted_buy_price,
+                "split_factor": split_factor,
                 "last_close": last_close,
                 "last_date": last_date,
                 "weight_pct": weight,
@@ -112,7 +133,7 @@ def main():
             stock_histories[raw_symbol] = {
                 "series": stock_hist,
                 "buy_ts": buy_ts,
-                "buy_price": buy_price,
+                "buy_price": adjusted_buy_price,
                 "weight": weight,
             }
 
