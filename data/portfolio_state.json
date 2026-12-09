@@ -1,18 +1,18 @@
 {
-  "updated_at_ist": "2026-12-09 10:11 IST",
+  "updated_at_ist": "2026-12-09 10:12 IST",
   "universe": "NIFTY 500",
   "benchmark": {
     "name": "NIFTY 500",
     "ticker": "^CRSLDX",
-    "last_close": 24306.85,
+    "last_close": 24316.15,
     "last_date": "2026-12-09"
   },
   "summary": {
     "portfolio_active": true,
     "holdings_count": 2,
-    "portfolio_return_pct": -22.98,
-    "benchmark_matched_return_pct": 8.17,
-    "net_alpha_pct": -31.15
+    "portfolio_return_pct": -22.91,
+    "benchmark_matched_return_pct": 8.21,
+    "net_alpha_pct": -31.12
   },
   "holdings": [
     {
@@ -20,24 +20,24 @@
       "name": "Reliance Industries",
       "buy_date": "2026-10-15",
       "buy_price": 1280.5,
-      "last_close": 1316.1,
+      "last_close": 1317.4,
       "last_date": "2026-12-09",
       "weight_pct": 50.0,
-      "return_pct": 2.78,
-      "benchmark_return_since_buy_pct": 9.59,
-      "alpha_pct": -6.81
+      "return_pct": 2.88,
+      "benchmark_return_since_buy_pct": 9.63,
+      "alpha_pct": -6.75
     },
     {
       "symbol": "TRENT",
       "name": "Trent Ltd",
       "buy_date": "2026-11-04",
       "buy_price": 6420.0,
-      "last_close": 3290.4,
+      "last_close": 3294.0,
       "last_date": "2026-12-09",
       "weight_pct": 50.0,
-      "return_pct": -48.75,
-      "benchmark_return_since_buy_pct": 6.75,
-      "alpha_pct": -55.5
+      "return_pct": -48.69,
+      "benchmark_return_since_buy_pct": 6.79,
+      "alpha_pct": -55.48
     }
   ]
 }
