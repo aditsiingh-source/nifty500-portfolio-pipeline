@@ -85,10 +85,7 @@
 
     kpiHoldings.textContent = String(count);
     kpiHoldings.className = "kpi-value tabular neutral";
-    kpiBeatingSub.textContent =
-      count > 0
-        ? `BEATING NIFTY 500: ${s.beating_benchmark_count || 0} / ${count}`
-        : "100% CASH";
+    kpiBeatingSub.textContent = count > 0 ? "Stocks" : "100% CASH";
 
     if (!active) {
       kpiPort.textContent = "0.00%";
@@ -99,7 +96,7 @@
       const benchRet = series.length ? series[series.length - 1].benchmark_return_pct : 0.0;
       kpiBench.textContent = fmtPct(benchRet);
       kpiBench.className = `kpi-value tabular ${signalClass(benchRet)}`;
-      kpiBenchSub.textContent = "30D WINDOW (^CRSLDX)";
+      kpiBenchSub.textContent = "30D WINDOW";
 
       kpiAlpha.textContent = "—";
       kpiAlpha.className = "kpi-value tabular neutral";
@@ -112,7 +109,7 @@
 
     kpiBench.textContent = fmtPct(s.benchmark_matched_return_pct);
     kpiBench.className = `kpi-value tabular ${signalClass(s.benchmark_matched_return_pct)}`;
-    kpiBenchSub.textContent = "DATE-MATCHED ^CRSLDX";
+    kpiBenchSub.textContent = "DATE-MATCHED";
 
     kpiAlpha.textContent = fmtPct(s.net_alpha_pct);
     kpiAlpha.className = `kpi-value tabular ${signalClass(s.net_alpha_pct)}`;
