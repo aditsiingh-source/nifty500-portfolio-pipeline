@@ -4,16 +4,16 @@
   "benchmark": {
     "name": "NIFTY 500",
     "ticker": "^CRSLDX",
-    "last_close": 24318.35,
+    "last_close": 24321.55,
     "last_date": "2026-12-09"
   },
   "summary": {
     "portfolio_active": true,
     "holdings_count": 2,
     "beating_benchmark_count": 0,
-    "portfolio_return_pct": -22.91,
-    "benchmark_matched_return_pct": 8.22,
-    "net_alpha_pct": -31.13,
+    "portfolio_return_pct": -22.82,
+    "benchmark_matched_return_pct": 8.23,
+    "net_alpha_pct": -31.05,
     "max_drawdown_pct": -26.05,
     "benchmark_max_drawdown_pct": -3.78
   },
@@ -23,12 +23,12 @@
       "name": "Reliance Industries",
       "buy_date": "2026-10-15",
       "buy_price": 1280.5,
-      "last_close": 1317.4,
+      "last_close": 1318.0,
       "last_date": "2026-12-09",
       "weight_pct": 50.0,
-      "return_pct": 2.88,
-      "benchmark_return_since_buy_pct": 9.64,
-      "alpha_pct": -6.76,
+      "return_pct": 2.93,
+      "benchmark_return_since_buy_pct": 9.65,
+      "alpha_pct": -6.72,
       "sparkline": [
         1196.2,
         1158.0,
@@ -59,7 +59,7 @@
         1341.6,
         1339.0,
         1327.1,
-        1317.4
+        1318.0
       ]
     },
     {
@@ -67,12 +67,12 @@
       "name": "Trent Ltd",
       "buy_date": "2026-11-04",
       "buy_price": 6420.0,
-      "last_close": 3293.2,
+      "last_close": 3302.6,
       "last_date": "2026-12-09",
       "weight_pct": 50.0,
-      "return_pct": -48.7,
-      "benchmark_return_since_buy_pct": 6.8,
-      "alpha_pct": -55.5,
+      "return_pct": -48.56,
+      "benchmark_return_since_buy_pct": 6.82,
+      "alpha_pct": -55.38,
       "sparkline": [
         2754.0,
         2820.6,
@@ -103,7 +103,7 @@
         3445.0,
         3354.3,
         3321.1,
-        3293.2
+        3302.6
       ]
     }
   ],
@@ -398,11 +398,11 @@
     },
     {
       "date": "2026-12-09",
-      "portfolio_return_pct": -21.38,
-      "benchmark_return_pct": 9.64,
-      "alpha_pct": -31.02,
-      "portfolio_drawdown_pct": -23.02,
-      "benchmark_drawdown_pct": -0.29
+      "portfolio_return_pct": -21.25,
+      "benchmark_return_pct": 9.65,
+      "alpha_pct": -30.9,
+      "portfolio_drawdown_pct": -22.9,
+      "benchmark_drawdown_pct": -0.28
     }
   ]
 }
