@@ -20,6 +20,15 @@ def save_df(df: pd.DataFrame):
     df.to_csv(PORTFOLIO_FILE, index=False)
 
 
+def normalize_buy_date(raw: str) -> str:
+    s = raw.strip()
+    if len(s) == 10 and s[4] == "-" and s[7] == "-":
+        dt = pd.to_datetime(s, format="%Y-%m-%d")
+    else:
+        dt = pd.to_datetime(s, dayfirst=True, format="mixed")
+    return dt.strftime("%d-%m-%Y")
+
+
 def cmd_add(args):
     df = load_df()
     symbol = args.symbol.strip().upper()
@@ -27,7 +36,7 @@ def cmd_add(args):
     new_row = pd.DataFrame([{
         "symbol": symbol,
         "name": args.name.strip(),
-        "buy_date": args.buy_date.strip(),
+        "buy_date": normalize_buy_date(args.buy_date),
         "buy_price": float(args.buy_price),
         "weight": float(args.weight),
     }])
@@ -62,7 +71,7 @@ def main():
     p_add = sub.add_parser("add", help="Add or update a stock")
     p_add.add_argument("--symbol", required=True, help="NSE symbol without .NS (e.g., RELIANCE)")
     p_add.add_argument("--name", required=True, help="Company display name")
-    p_add.add_argument("--buy-date", required=True, help="YYYY-MM-DD")
+    p_add.add_argument("--buy-date", required=True, help="DD-MM-YYYY")
     p_add.add_argument("--buy-price", required=True, type=float)
     p_add.add_argument("--weight", type=float, default=0.0, help="Portfolio weight % (0 = equal weight)")
     p_add.set_defaults(func=cmd_add)

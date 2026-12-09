@@ -49,13 +49,25 @@
     return `<svg class="spark-svg" width="90" height="24" viewBox="0 0 90 24" aria-hidden="true"><polyline fill="none" stroke="${color}" stroke-width="1.5" points="${points}" /></svg>`;
   }
 
+  function formatDateDMY(isoOrDateStr) {
+    if (!isoOrDateStr) return "—";
+    const s = String(isoOrDateStr).trim();
+    const mDateTime = s.match(/^(\d{4})-(\d{2})-(\d{2})(.*)$/);
+    if (mDateTime) {
+      return `${mDateTime[3]}-${mDateTime[2]}-${mDateTime[1]}${mDateTime[4]}`;
+    }
+    return s;
+  }
+
   function renderHeader(data) {
     const bench = data.benchmark || {};
     document.getElementById("universe-text").textContent = data.universe || "NIFTY 500";
     document.getElementById("ticker-text").textContent = bench.ticker || "^CRSLDX";
-    document.getElementById("updated-at-val").textContent = data.updated_at_ist || "—";
+    document.getElementById("updated-at-val").textContent = formatDateDMY(data.updated_at_ist);
     document.getElementById("bench-close-val").textContent =
-      bench.last_close != null ? `${fmtPrice(bench.last_close)} (${bench.last_date || "—"})` : "—";
+      bench.last_close != null
+        ? `${fmtPrice(bench.last_close)} (${formatDateDMY(bench.last_date)})`
+        : "—";
   }
 
   function renderKpis(data) {
@@ -213,7 +225,7 @@
           tooltip: {
             ...commonTooltip,
             callbacks: {
-              title: (items) => (items.length ? items[0].label : ""),
+              title: (items) => (items.length ? formatDateDMY(items[0].label) : ""),
               label: (ctx) => `${ctx.dataset.label}: ${fmtPct(ctx.parsed.y)}`,
               afterBody: (items) => {
                 if (!items.length) return [];
@@ -230,6 +242,9 @@
               color: "#666666",
               maxTicksLimit: 7,
               font: { family: "Inter, sans-serif", size: 10 },
+              callback: function (value) {
+                return formatDateDMY(this.getLabelForValue(value));
+              },
             },
           },
           y: {
@@ -284,7 +299,7 @@
           tooltip: {
             ...commonTooltip,
             callbacks: {
-              title: (items) => (items.length ? items[0].label : ""),
+              title: (items) => (items.length ? formatDateDMY(items[0].label) : ""),
               label: (ctx) => `${ctx.dataset.label}: ${fmtPct(ctx.parsed.y, false)}`,
             },
           },
@@ -296,6 +311,9 @@
               color: "#666666",
               maxTicksLimit: 7,
               font: { family: "Inter, sans-serif", size: 10 },
+              callback: function (value) {
+                return formatDateDMY(this.getLabelForValue(value));
+              },
             },
           },
           y: {
@@ -352,7 +370,7 @@
           <div class="stock-symbol">${h.symbol}</div>
           <div class="stock-name">${h.name || "—"}</div>
         </td>
-        <td class="tabular">${h.buy_date || "—"}</td>
+        <td class="tabular">${formatDateDMY(h.buy_date)}</td>
         <td class="num tabular">${fmtPrice(h.buy_price)}</td>
         <td class="num tabular">${fmtPrice(h.last_close)}</td>
         <td class="num spark-cell">${renderSparkline(h.sparkline)}</td>

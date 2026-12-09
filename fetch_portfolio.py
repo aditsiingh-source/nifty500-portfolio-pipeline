@@ -22,6 +22,13 @@ def get_close_on_or_after(series: pd.Series, target_date: str) -> float | None:
     return float(subset.iloc[0]) if not subset.empty else None
 
 
+def parse_buy_date(raw: str) -> pd.Timestamp:
+    s = str(raw).strip()
+    if len(s) == 10 and s[4] == "-" and s[7] == "-":
+        return pd.to_datetime(s, format="%Y-%m-%d").normalize()
+    return pd.to_datetime(s, dayfirst=True, format="mixed").normalize()
+
+
 def main():
     os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
 
@@ -35,7 +42,7 @@ def main():
 
     # 2. Always fetch NIFTY 500 (^CRSLDX)
     if has_stocks:
-        earliest_buy = pd.to_datetime(df["buy_date"]).min().normalize()
+        earliest_buy = df["buy_date"].map(parse_buy_date).min()
         fetch_start = (earliest_buy - timedelta(days=10)).strftime("%Y-%m-%d")
     else:
         earliest_buy = None
@@ -61,8 +68,8 @@ def main():
         for _, row in df.iterrows():
             raw_symbol = str(row["symbol"]).strip().upper()
             yf_symbol = f"{raw_symbol}.NS"
-            buy_date_str = str(row["buy_date"]).strip()
-            buy_ts = pd.Timestamp(buy_date_str).normalize()
+            buy_ts = parse_buy_date(row["buy_date"])
+            buy_date_str = buy_ts.strftime("%Y-%m-%d")
             buy_price = float(row["buy_price"])
             weight = equal_w if use_equal_weight else float(row["weight"])
 
