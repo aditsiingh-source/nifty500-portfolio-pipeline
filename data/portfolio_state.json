@@ -1,19 +1,19 @@
 {
-  "updated_at_ist": "2026-12-15 13:27 IST",
+  "updated_at_ist": "2026-12-16 10:21 IST",
   "universe": "NIFTY 500",
   "benchmark": {
     "name": "NIFTY 500",
     "ticker": "^CRSLDX",
-    "last_close": 24249.85,
-    "last_date": "2026-12-15"
+    "last_close": 24102.25,
+    "last_date": "2026-12-16"
   },
   "summary": {
     "portfolio_active": true,
     "holdings_count": 3,
     "beating_benchmark_count": 2,
-    "portfolio_return_pct": 17.33,
-    "benchmark_matched_return_pct": 10.94,
-    "net_alpha_pct": 6.39,
+    "portfolio_return_pct": 18.71,
+    "benchmark_matched_return_pct": 10.27,
+    "net_alpha_pct": 8.44,
     "max_drawdown_pct": -7.62,
     "benchmark_max_drawdown_pct": -3.78
   },
@@ -25,14 +25,13 @@
       "buy_price": 178.0,
       "adjusted_buy_price": 178.0,
       "split_factor": 1.0,
-      "last_close": 161.16,
-      "last_date": "2026-12-15",
+      "last_close": 162.38,
+      "last_date": "2026-12-16",
       "weight_pct": 33.33,
-      "return_pct": -9.46,
-      "benchmark_return_since_buy_pct": 10.94,
-      "alpha_pct": -20.4,
+      "return_pct": -8.78,
+      "benchmark_return_since_buy_pct": 10.27,
+      "alpha_pct": -19.05,
       "sparkline": [
-        177.37,
         176.5,
         179.93,
         182.0,
@@ -61,7 +60,8 @@
         162.16,
         161.3,
         161.0,
-        161.16
+        160.0,
+        162.38
       ]
     },
     {
@@ -71,14 +71,13 @@
       "buy_price": 312.5,
       "adjusted_buy_price": 312.5,
       "split_factor": 1.0,
-      "last_close": 436.35,
-      "last_date": "2026-12-15",
+      "last_close": 450.0,
+      "last_date": "2026-12-16",
       "weight_pct": 33.33,
-      "return_pct": 39.63,
-      "benchmark_return_since_buy_pct": 10.94,
-      "alpha_pct": 28.69,
+      "return_pct": 44.0,
+      "benchmark_return_since_buy_pct": 10.27,
+      "alpha_pct": 33.73,
       "sparkline": [
-        340.5,
         338.5,
         336.5,
         341.25,
@@ -107,7 +106,8 @@
         470.1,
         465.2,
         437.75,
-        436.35
+        442.25,
+        450.0
       ]
     },
     {
@@ -117,14 +117,13 @@
       "buy_price": 721.2,
       "adjusted_buy_price": 721.2,
       "split_factor": 1.0,
-      "last_close": 878.6,
-      "last_date": "2026-12-15",
+      "last_close": 871.95,
+      "last_date": "2026-12-16",
       "weight_pct": 33.33,
-      "return_pct": 21.82,
-      "benchmark_return_since_buy_pct": 10.94,
-      "alpha_pct": 10.88,
+      "return_pct": 20.9,
+      "benchmark_return_since_buy_pct": 10.27,
+      "alpha_pct": 10.63,
       "sparkline": [
-        700.0,
         725.5,
         736.7,
         760.0,
@@ -153,7 +152,8 @@
         854.0,
         867.65,
         875.0,
-        878.6
+        874.2,
+        871.95
       ]
     }
   ],
@@ -551,12 +551,12 @@
       "benchmark_drawdown_pct": -0.68
     },
     {
-      "date": "2026-12-15",
-      "portfolio_return_pct": 16.35,
-      "benchmark_return_pct": 10.94,
-      "alpha_pct": 5.41,
-      "portfolio_drawdown_pct": -2.42,
-      "benchmark_drawdown_pct": -0.57
+      "date": "2026-12-16",
+      "portfolio_return_pct": 17.56,
+      "benchmark_return_pct": 10.27,
+      "alpha_pct": 7.29,
+      "portfolio_drawdown_pct": -1.41,
+      "benchmark_drawdown_pct": -1.18
     }
   ]
 }
